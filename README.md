@@ -19,6 +19,7 @@ The browser has its own cookies, storage, cache, and history. It does not read o
 
 Video takeover handles exposed HTTP(S) media sources, including dynamically inserted video elements, inline player configuration, and detectable HLS or DASH requests. The browser process owns any blob URLs. p4player does not export browser credentials or bypass DRM; a browser-only or session-bound video may therefore remain in the WebView.
 
+See [Web video discovery and takeover](docs/web-video-takeover.md) for supported source patterns, the handoff sequence, and troubleshooting.
 
 ### Default controls
 

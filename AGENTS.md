@@ -66,11 +66,13 @@ player and page patterns.
 ## Tracking
 
 - Write all project documentation, logs, records, and commit messages in English.
-- Keep this root `AGENTS.md` tracked. Put all other agent-authored working documents, design notes, plans, logs, progress records, and handoff notes under the root `_private/` directory. This does not apply to user-facing project documentation such as the root README or the license.
+- Keep this root `AGENTS.md` tracked. Put all other agent-authored working documents, design notes, plans, logs, progress records, and handoff notes under the root `_private/` directory. This does not apply to tracked project documentation such as the root README, the license, or the web video takeover reference.
 - Ensure `/_private/` is in the local `.git/info/exclude` before writing or staging work. This setting is not copied to new checkouts; restore it there before creating local records. Do not put this rule in a tracked `.gitignore`, force-add private files, or commit them. Review the staged paths before every commit.
 - Preserve the repository's SHA-256 Git object format and AGPL-3.0-only license.
 
 ## Engineering
+
+- Keep [the web video takeover reference](docs/web-video-takeover.md) current. Update it in the same change whenever video discovery, source selection, playback handoff, restoration, or unsupported cases change. Record the scenario, mechanism, limitations, and verification without committing live test URLs, credentials, or diagnostic logs.
 
 - Proactively record progress and design ideas under `_private/`, such that other agents can safely recover from agent interruption.
 - Design ideas made by agents must be documented with easy-to-understand English for a human to review.

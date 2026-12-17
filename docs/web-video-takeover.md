@@ -1,0 +1,115 @@
+# Web video discovery and takeover
+
+This is the implementation reference for the embedded browser on Windows and
+Android. **Detected, playable, and taken over are different states.** A URL in
+Play Here is a candidate, not proof that the native decoder can play it or that
+the browser player can be safely stopped.
+
+## Entry points
+
+- An address with a recognized media file extension opens the standalone player.
+  An ordinary HTTP(S) page opens the embedded WebView. An extensionless stream
+  cannot be inferred from the address alone, but may be discovered inside a page.
+- In a webpage, a recent pointer interaction followed by an eligible video
+  playing can trigger an automatic offer. Autoplay by itself does not authorize
+  takeover. Before handoff, the site's poster, episode picker, and controls
+  are left alone.
+- Use the **P4P** button next to a video to target that element explicitly, or
+  **Play Here** to open the detected candidate directly or choose among several.
+  A candidate with no usable on-page anchor cannot be mounted in place.
+- The static HTML resolver in [`web_video_resolver.dart`](../lib/web_video_resolver.dart)
+  has its own tests but is not the live WebView pipeline. It is not a fallback
+  that navigates the user away from the current page.
+
+## Discovery by source pattern
+
+| Pattern | How P4player discovers it | How takeover proceeds |
+| --- | --- | --- |
+| Direct HTML video | Read `currentSrc`, the element's `src`, and child `<source>` elements. Associate them with the actual video rectangle. | Try the active source first and then eligible alternatives. The native player opens the URL directly and seeks where supported. |
+| Video inserted by JavaScript or put inside an open Shadow DOM | Observe relevant DOM changes and media events. Discover existing and newly attached open roots, including non-composed media events inside them. Ignore empty placeholders when they would compete with a sourced video in the same shadow root. | Treat the actual media element as the anchor. Closed roots are not entered. |
+| Embedded iframe | The script in the frame reports candidates to its parent. The parent associates them with the sending iframe and checks the reported document origin. Manual activation carries a path to the targeted video through nested frames. | Use the relevant surface in the embedding page; require participating frames to confirm that their media was stopped. A frame that cannot cooperate may still play normally in the WebView. |
+| Inline player configuration | Inspect bounded inline script text for recognizable media URLs and `sources` arrays. Normalize common escaped forms, skip apparent next/previous links, and group likely renditions. Do not execute configuration text to extract a URL. | Use explicit defaults or related alternatives when the group is tied to the target. Avoid automatically taking an unmatched source if it may be a preroll; the element-level button can target an unambiguous configured group. |
+| HLS or ordinary DASH | Observe browser resource timing. Recognize playlists by extension or a media MIME type. Associate them with a matching active source or an unambiguous player; leave ambiguous candidates unbound rather than guessing. | Pass the manifest to the native engine; it streams rather than downloading the entire video first. A manifest and an individual audio/video chunk are not interchangeable. |
+| Blob-backed video with an extensionless DASH manifest | A blob URL belongs to the WebView and is not a native source. When exactly one eligible unprotected blob-backed video exists, probe up to eight observed generic XML Fetch/XHR candidates for the current route, one at a time. Use the browser's normal CORS policy without credentials, with a 3.5-second request deadline and a 256 KiB read limit. Accept a well-formed `MPD` without a DOCTYPE or DASH `ContentProtection`; reject unrelated XML and stale results. | Associate the verified manifest with the actual video. If no independent source can be identified, leave the website player in control. |
+| Static, single-period DASH with separate AVC/AAC MP4 files | In a verified extensionless manifest, recognize single-file `SegmentBase` representations with byte indexes. The narrow pairing path requires independently addressable, same-origin HTTPS video and audio URLs relative to the manifest, with no credentials in the URLs. Prefer a video rendition up to 720p when available. | Open the pair as parallel tracks in mpv using a length-delimited EDL. Keep the manifest URL as the candidate identity. This is not a general DASH rewriter: live, template/list-based, or otherwise unmatched manifests follow normal manifest playback. |
+| DRM, browser-only media, or a session-bound stream | Treat browser encrypted-media signals (`encrypted` or `mediaKeys`), scoped DRM configuration, and protected DASH manifests as protection signals. A network or decode failure alone is not evidence of DRM. Not all protected sources can be detected beforehand. | Do not take over detected protected media. Show a non-interactive **DRM** badge where a protected player is identified. Do not forward browser cookies or credentials, export browser-only blobs, disable certificate checks, or attempt to bypass the protection. The original player remains the supported path in these cases. |
+
+Discovery is scoped to the current route, including same-document navigation.
+The bridge coalesces DOM and resource updates, deduplicates candidates by URL,
+and clears stale candidates when the route changes. A trusted play event also
+schedules bounded retries for sources that appear late. Candidate association
+is conservative on pages with multiple players. A count of several candidates
+does not necessarily mean there are several distinct on-screen videos; a
+single player can expose several renditions.
+
+## Handoff order
+
+1. **Select the target.** Resolve the candidate to a usable video surface on
+   the visible tab. At most three eligible sources for that target are tried;
+   the picker only retries other sources in the selected rendition group
+   when they are tied to the same anchor.
+2. **Prepare a replacement silently.** Open the source in a fresh, muted
+   `media_kit` player and use software video decoding for web handoffs. The
+   handoff can use a validated WebView User-Agent and a strict-origin referrer:
+   same-origin requests keep the document URL without its fragment;
+   cross-origin requests get only the document origin; HTTPS-to-HTTP gets
+   no referrer. Native playback does not inherit the browser session. Wait
+   for an actual rendered frame, not just metadata, then pause the prepared
+   replacement. Timeouts and failed attempts do not stop the site player.
+3. **Acquire a playback lock.** Find a small wrapper around the target that
+   matches the player footprint without covering nearby page content. Record
+   the website's playback position and mute state. Pause and mute media in
+   that wrapper and require acknowledgement from relevant child frames.
+   During handoff the lock suppresses attempts by the targeted media to
+   start or unmute. If the lock cannot be confirmed, do not start the
+   replacement.
+4. **Replace in place.** Once the lock succeeds, hide the original surface
+   and make it inert without changing its layout. Draw the Flutter player
+   over the viewport-relative rectangle and keep it aligned as the page
+   scrolls or resizes. Resume at the site's position where supported, or
+   use the existing bookmark for the same source and page. The webpage and
+   address do not change. The replacement decodes independently; it is not
+   a skin on the website's player or a custom Chromium media control.
+5. **Restore or discard.** Closing the inline player restores website
+   controls and mute state. A lost lock, disappearing target, or native
+   playback failure tears down the replacement; the site can resume when
+   the native player has confirmed it stopped and the site was previously
+   playing. Navigation or hiding the tab also cancels stale work. If the
+   native player fails to stop in time, restore the site's controls without
+   automatically starting it.
+
+## What to verify when changing this behavior
+
+- Distinguish missing candidate, wrong or missing anchor, no native first
+  frame, failure to stop the website player, and loss of the lock after
+  mounting. Log the stage, not signed URLs, query tokens, raw headers, or
+  browser data.
+- Cover dynamic insertion/open shadow roots, iframe routing where relevant,
+  multi-player or preroll pages, and SPA navigation/back/forward/refresh.
+  Confirm that a rejected or protected source leaves the original player
+  intact.
+- For successful playback, check the original address stays put, the
+  native picture and controls appear, pause/seek work, and the original
+  media is paused and muted. Check restoration and report which platform
+  was actually run. A synthetic bridge fixture does not prove that a
+  live stream is decodable.
+- Run `flutter test` for bridge and other unit tests and use
+  [`integration_test/embedded_browser_test.dart`](../integration_test/embedded_browser_test.dart)
+  on the relevant platform. Use synthetic fixtures in Git; keep live test
+  URLs, captures, logs, and other temporary investigation material out of
+  Git.
+
+### Source map
+
+- [`browser_video_bridge.dart`](../lib/browser_video_bridge.dart),
+  [`browser_shadow_media_script.dart`](../lib/browser_shadow_media_script.dart),
+  and [`browser_video_buttons_script.dart`](../lib/browser_video_buttons_script.dart):
+  discovery, frame messages, anchors, and per-video buttons.
+- [`browser_manifest_probe_script.dart`](../lib/browser_manifest_probe_script.dart):
+  bounded XML probing and single-file DASH track selection.
+- [`embedded_browser.dart`](../lib/embedded_browser.dart) and
+  [`browser_media_takeover_script.dart`](../lib/browser_media_takeover_script.dart):
+  attempt selection, playback lock, inline placement, and restoration.
+- [`player_screen.dart`](../lib/player_screen.dart) and
+  [`browser_playback_probe.dart`](../lib/browser_playback_probe.dart):
+  native playback preparation, first-frame gate, and start/stop.
