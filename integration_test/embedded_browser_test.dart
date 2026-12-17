@@ -504,10 +504,19 @@ void main() {
       final callbacks = tester.widget<InAppWebView>(webView).platform.params;
       final native = browser.controller!;
       final healthy = WebUri('$root/with-missing-resource');
+      final viewport = tester.getRect(webView);
+      final loader = find.byKey(const ValueKey('browser-load-progress'));
+      expect(loader, findsNothing);
       callbacks.onLoadStart!(native, healthy);
+      callbacks.onProgressChanged!(native, 40);
+      await tester.pump();
+      expect(loader, findsOneWidget);
+      expect(tester.getTopLeft(loader).dy, viewport.top);
+      expect(tester.getRect(webView), viewport);
       callbacks.onProgressChanged!(native, 100);
       await tester.pump();
-      final viewport = tester.getRect(webView);
+      expect(loader, findsNothing);
+      expect(tester.getRect(webView), viewport);
       void report(
         WebUri address,
         WebResourceErrorType type, {

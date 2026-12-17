@@ -768,24 +768,6 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!widget.fullscreen)
-          ValueListenableBuilder<int>(
-            valueListenable: _progress,
-            builder: (context, value, _) {
-              if (value >= 100) return const SizedBox.shrink();
-              if (!MediaQuery.disableAnimationsOf(context)) {
-                return ProgressBar(value: value.toDouble());
-              }
-              return FractionallySizedBox(
-                alignment: Alignment.centerLeft,
-                widthFactor: value.clamp(0, 100) / 100,
-                child: SizedBox(
-                  height: 2,
-                  child: ColoredBox(color: AppPalette.of(context).accent),
-                ),
-              );
-            },
-          ),
         if (!widget.fullscreen && handoffToken != null && inlineAnchor == null)
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
@@ -823,6 +805,35 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
                                 : const ProgressRing()
                           : const Text('Browser unavailable'),
                     ),
+              if (!widget.fullscreen)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _progress,
+                      builder: (context, value, _) {
+                        if (value >= 100) return const SizedBox.shrink();
+                        return KeyedSubtree(
+                          key: const ValueKey('browser-load-progress'),
+                          child: MediaQuery.disableAnimationsOf(context)
+                              ? FractionallySizedBox(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: value.clamp(0, 100) / 100,
+                                  child: SizedBox(
+                                    height: 2,
+                                    child: ColoredBox(
+                                      color: AppPalette.of(context).accent,
+                                    ),
+                                  ),
+                                )
+                              : ProgressBar(value: value.toDouble()),
+                        );
+                      },
+                    ),
+                  ),
+                ),
               if (!widget.fullscreen && (showLoadNotice || error != null))
                 Positioned(
                   top: 8,
