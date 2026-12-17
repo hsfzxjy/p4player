@@ -16,6 +16,13 @@ const browserManifestProbeScript = r'''
     return true;
   };
 
+  const segmentBaseCodecs = {
+    'video/mp4': new Set(['avc1', 'avc3', 'hvc1', 'hev1', 'av01', 'vp09']),
+    'video/webm': new Set(['vp8', 'vp08', 'vp9', 'vp09', 'av01']),
+    'audio/mp4': new Set(['mp4a', 'opus']),
+    'audio/webm': new Set(['opus', 'vorbis']),
+  };
+
   // A static single-period SegmentBase track is a complete, seekable file.
   // Keep ordinary DASH (templates/lists and live streams) on the normal path.
   const singleFileDashTracks = (manifest, url) => {
@@ -30,11 +37,14 @@ const browserManifestProbeScript = r'''
         const nodes = [manifest, periods[0], set, rep];
         if (nodes.some((n) => children(n, 'SegmentTemplate').length ||
             children(n, 'SegmentList').length || n.getAttribute('xml:base'))) continue;
-        const type = rep.getAttribute('mimeType') || set.getAttribute('mimeType');
-        if (type !== 'video/mp4' && type !== 'audio/mp4') continue;
-        const video = type === 'video/mp4';
-        const codecs = rep.getAttribute('codecs') || set.getAttribute('codecs') || '';
-        if (!(video ? /^avc[13]\./i : /^mp4a\./i).test(codecs)) continue;
+        const declaredType = rep.getAttribute('mimeType') || set.getAttribute('mimeType') || '';
+        const type = declaredType.split(';', 1)[0].trim().toLowerCase();
+        const codec = (rep.getAttribute('codecs') || set.getAttribute('codecs') || '')
+          .trim().toLowerCase();
+        const family = codec.split('.', 1)[0];
+        const allowed = segmentBaseCodecs[type];
+        if (!allowed?.has(family) || !/^[a-z0-9][a-z0-9.-]*$/.test(codec)) continue;
+        const video = type.startsWith('video/');
         const base = children(rep, 'SegmentBase')[0];
         if (!base || base.getAttribute('presentationTimeOffset') > 0 ||
             !/^\d+-\d+$/.test(base.getAttribute('indexRange') || '') ||
@@ -54,16 +64,19 @@ const browserManifestProbeScript = r'''
         target.hash = '';
         const height = Number(rep.getAttribute('height')) || 0;
         const bandwidth = Number(rep.getAttribute('bandwidth')) || 0;
-        (video ? tracks.video : tracks.audio).push({url: target.href, height, bandwidth});
+        (video ? tracks.video : tracks.audio).push({url: target.href, height, bandwidth, family});
       }
     }
     if (!tracks.video.length || !tracks.audio.length) return null;
     // Prefer a moderate resolution for the first frame, without downloading a file.
     const moderate = tracks.video.filter((track) => track.height > 0 && track.height <= 720);
-    const video = moderate.length
-      ? moderate.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth)[0]
-      : tracks.video.sort((a, b) => a.bandwidth - b.bandwidth)[0];
-    return {video: video.url, audio: tracks.audio[0].url};
+    const pool = moderate.length ? moderate : tracks.video;
+    const avc = pool.filter((track) => track.family === 'avc1' || track.family === 'avc3');
+    const video = (avc.length ? avc : pool).sort(moderate.length
+      ? (a, b) => b.height - a.height || b.bandwidth - a.bandwidth
+      : (a, b) => a.bandwidth - b.bandwidth)[0];
+    const audio = tracks.audio.find((track) => track.family === 'mp4a') || tracks.audio[0];
+    return {video: video.url, audio: audio.url};
   };
 
   // Older WebViews omit Resource Timing's MIME type. Read only response

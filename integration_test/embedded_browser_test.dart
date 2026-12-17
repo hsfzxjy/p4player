@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:p4player/app_settings.dart';
 import 'package:p4player/browser_history.dart';
+import 'package:p4player/browser_manifest_probe_script.dart';
 import 'package:p4player/browser_page_memory.dart';
 import 'package:p4player/embedded_browser.dart';
 import 'package:p4player/page_workspace.dart';
@@ -603,6 +604,50 @@ void main() {
             browser.progress == 100 &&
             banner.evaluate().isEmpty,
         'a successful navigation clears the failure',
+      );
+
+      // Run the same parser as the bridge against a synthetic WebM MPD.
+      const sample = '''
+        <MPD type="static"><Period>
+          <AdaptationSet mimeType="video/webm" codecs="vp09.00.31.08">
+            <Representation height="480" bandwidth="620000">
+              <BaseURL>picture.webm</BaseURL><SegmentBase indexRange="32-127"/>
+            </Representation>
+          </AdaptationSet>
+          <AdaptationSet mimeType="audio/webm; profile=demo" codecs="opus">
+            <Representation bandwidth="96000">
+              <BaseURL>sound.webm</BaseURL><SegmentBase indexRange="32-127"/>
+            </Representation>
+          </AdaptationSet>
+        </Period></MPD>''';
+      Future<Object?> pick(String xml) =>
+          browser.controller!.evaluateJavascript(
+            source:
+                '''
+          (() => {
+            $browserManifestProbeScript
+            const mpd = new DOMParser().parseFromString(${jsonEncode(xml)}, 'application/xml');
+            const tracks = singleFileDashTracks(mpd.documentElement, 'https://fixture.example/manifest');
+            return JSON.stringify(tracks);
+          })()
+        ''',
+          );
+      expect(
+        await pick(sample),
+        '{"video":"https://fixture.example/picture.webm","audio":"https://fixture.example/sound.webm"}',
+      );
+      expect(
+        await pick(
+          sample.replaceFirst(
+            'sound.webm',
+            'https://elsewhere.example/sound.webm',
+          ),
+        ),
+        'null',
+      );
+      expect(
+        await pick(sample.replaceFirst('codecs="opus"', 'codecs="unknown"')),
+        'null',
       );
 
       await go('/shadow-media');
