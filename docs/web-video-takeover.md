@@ -146,6 +146,21 @@ handoff and to leave the original video paused and muted. Compare actual
 frames, not merely progress or the replacement player's controls. See the
 [upstream media_kit report](https://github.com/media-kit/media-kit/issues/1343).
 
+The four public takeovers were also verified on an Android 35 x86-64
+emulator under KVM, with `-gpu swangle` and direct connectivity to the test
+CDNs. Use the same build with the OpenGL/Skia Flutter backend for this
+emulator configuration:
+
+```sh
+flutter test integration_test/public_web_video_test.dart -d <emulator-id> --dart-define=P4PLAYER_PUBLIC_WEB_TESTS=true --dart-define=P4PLAYER_EMULATOR_VIDEO=true --no-enable-impeller
+```
+
+All four passed the takeover, seek, and restoration assertions. Screen
+captures of the middle of the native video surface after seeking confirmed
+non-black, changing frames for direct video, HLS, segmented DASH, and
+manifest-free fragmented MP4. Use this extra screen check on graphics
+configurations that report video dimensions but display a black surface.
+
 ### Source map
 
 - [`browser_video_bridge.dart`](../lib/browser_video_bridge.dart),
