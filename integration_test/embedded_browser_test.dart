@@ -92,18 +92,24 @@ void main() {
               video.style.cssText = 'width:320px;height:180px;display:block';
               root.append(video);
               video.src = URL.createObjectURL(new MediaSource());
-              for (const path of ['/plain-xml', '/protected-xml', '/adaptive-stream']) {
+              for (const path of ['/plain-xml', '/protected-xml', '/typed-protected', '/adaptive-stream']) {
                 fetch(path).then(r => r.text()).catch(() => {});
               }
             }, 120);
           </script>''');
         } else if (path == '/plain-xml' ||
             path == '/protected-xml' ||
+            path == '/typed-protected' ||
             path == '/adaptive-stream') {
-          response.headers.contentType = ContentType('application', 'xml');
+          response.headers.contentType = ContentType(
+            'application',
+            path == '/typed-protected' || path == '/adaptive-stream'
+                ? 'dash+xml'
+                : 'xml',
+          );
           response.write(switch (path) {
             '/plain-xml' => '<catalog/>',
-            '/protected-xml' =>
+            '/protected-xml' || '/typed-protected' =>
               '<MPD><Period><ContentProtection/></Period></MPD>',
             _ => '<MPD><Period/></MPD>',
           });

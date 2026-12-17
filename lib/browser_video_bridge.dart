@@ -546,7 +546,11 @@ const browserVideoScript =
       for (const entry of list.getEntries()) {
         if (entry.startTime < routeBegan) continue;
         if (rememberXmlResource(entry)) found = true;
-        const type = entry.contentType ||'';
+        const type = entry.contentType || '';
+        // Requests for DASH manifests must finish the browser-side probe
+        // before they can be offered as a raw URL or a verified file pair.
+        if (['fetch', 'xmlhttprequest'].includes(entry.initiatorType) &&
+            dashManifestResource(entry.name, type)) continue;
         if (entry.initiatorType !== 'video' && !/mpegurl|dash\+xml/i.test(type) &&
             !/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(entry.name)) continue;
         const uri = urlFor(entry.name);

@@ -2,14 +2,17 @@ const browserManifestProbeScript = r'''
 
   const xmlResources = new Map();
   let manifestProbeRunning = false;
+  const dashManifestResource = (name, type) =>
+    /^application\/dash\+xml(?:\s*;|$)/i.test(type || '') ||
+    /\.mpd(?:[?#]|$)/i.test(name || '');
   const rememberXmlResource = (entry) => {
-    if (!/^(?:(?:text|application)\/xml|application\/dash\+xml)(?:;|$)/i.test(entry.contentType || '') ||
+    const dash = dashManifestResource(entry.name, entry.contentType);
+    if ((!dash && !/^(?:text|application)\/xml(?:\s*;|$)/i.test(entry.contentType || '')) ||
         !['fetch', 'xmlhttprequest'].includes(entry.initiatorType) ||
         (entry.responseStatus && entry.responseStatus !== 200)) return;
     const uri = urlFor(entry.name);
-    if (!uri || (/dash\+xml/i.test(entry.contentType) && manifest.test(uri.pathname)) ||
-        xmlResources.has(uri.href) || xmlResources.size >= 8) return false;
-    xmlResources.set(uri.href, false);
+    if (!uri || xmlResources.has(uri.href) || xmlResources.size >= 8) return false;
+    xmlResources.set(uri.href, {dash, tried:false});
     return true;
   };
 
@@ -18,7 +21,7 @@ const browserManifestProbeScript = r'''
   const singleFileDashTracks = (manifest, url) => {
     const children = (node, name) => [...node.children].filter((n) => n.localName === name);
     const periods = children(manifest, 'Period');
-    if (manifest.getAttribute('type') !== 'static' || periods.length !== 1 ||
+    if ((manifest.getAttribute('type') || 'static') !== 'static' || periods.length !== 1 ||
         !['', 'PT0S'].includes(periods[0].getAttribute('start') || '')) return null;
     const origin = new URL(url).origin;
     const tracks = {video: [], audio: []};
@@ -124,7 +127,9 @@ const browserManifestProbeScript = r'''
       if (parsed.documentElement?.localName !== 'MPD' ||
           parsed.getElementsByTagNameNS('*', 'ContentProtection').length ||
           parsed.getElementsByTagName('parsererror').length) return false;
-      return {tracks: response.url === url ? singleFileDashTracks(parsed.documentElement, url) : null};
+      const manifestUrl = urlFor(response.url);
+      return {tracks: manifestUrl?.origin === urlFor(url)?.origin
+        ? singleFileDashTracks(parsed.documentElement, manifestUrl.href) : null};
     } finally {
       await reader.cancel().catch(() => {});
     }
@@ -136,10 +141,11 @@ const browserManifestProbeScript = r'''
       usable(video) && !protectedVideo(video));
     if (candidates.length !== 1) return;
     const video = candidates[0];
-    const candidate = [...xmlResources].find(([, tried]) => !tried);
+    const pending = [...xmlResources].filter(([, entry]) => !entry.tried);
+    const candidate = pending.find(([, entry]) => entry.dash) || pending[0];
     if (!candidate) return;
-    const [url] = candidate, epoch = routeBegan, blob = video.currentSrc;
-    xmlResources.set(url, true);
+    const [url, entry] = candidate, epoch = routeBegan, blob = video.currentSrc;
+    entry.tried = true;
     manifestProbeRunning = true;
     publicDashManifest(url).then((manifest) => {
       syncRoute();
