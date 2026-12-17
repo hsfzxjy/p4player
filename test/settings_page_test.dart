@@ -1,0 +1,82 @@
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:p4player/app_motion.dart';
+import 'package:p4player/app_settings.dart';
+import 'package:p4player/instant_tap_pair.dart';
+import 'package:p4player/settings_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    testWidgets('settings preserve controls and disable motion on $platform', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      SharedPreferences.setMockInitialValues({
+        'controls': '{"seekSeconds":15}',
+      });
+      final preferences = await SharedPreferences.getInstance();
+      final settings = AppSettings(preferences);
+
+      await tester.pumpWidget(
+        FluentApp(
+          builder: (_, child) => ListenableBuilder(
+            listenable: settings,
+            builder: (_, _) =>
+                AppMotion(enabled: settings.animationsEnabled, child: child!),
+          ),
+          home: SettingsPage(settings: settings),
+        ),
+      );
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Playback'), findsOneWidget);
+      expect(find.text('15 s'), findsOneWidget);
+      expect(
+        find.text(
+          platform == TargetPlatform.windows
+              ? 'Keyboard shortcuts'
+              : 'Touch gestures',
+        ),
+        findsOneWidget,
+      );
+
+      final toggle = find.byKey(const ValueKey('enable-animations'));
+      expect(tester.widget<ToggleSwitch>(toggle).checked, isTrue);
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(tester.widget<ToggleSwitch>(toggle).checked, isFalse);
+      expect(MediaQuery.disableAnimationsOf(tester.element(toggle)), isTrue);
+      expect(
+        FluentTheme.of(tester.element(toggle)).fastAnimationDuration,
+        Duration.zero,
+      );
+      expect(preferences.getBool('animationsEnabled'), isFalse);
+
+      await tester.tap(find.text('15 s'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('10 s'));
+      await tester.pumpAndSettle();
+      final reopened = AppSettings(preferences);
+      expect(reopened.controls.seekSeconds, 10);
+      expect(reopened.animationsEnabled, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      settings.dispose();
+      reopened.dispose();
+    });
+  }
+
+  testWidgets('instant touch still recognizes a nearby second tap', (
+    tester,
+  ) async {
+    final taps = InstantTapPair();
+    expect(taps.add(const Offset(10, 10)), isFalse);
+    expect(taps.add(const Offset(12, 12)), isTrue);
+    expect(taps.add(const Offset(10, 10)), isFalse);
+    expect(taps.add(const Offset(300, 10)), isFalse);
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(taps.add(const Offset(300, 10)), isFalse);
+    taps.clear();
+  });
+}

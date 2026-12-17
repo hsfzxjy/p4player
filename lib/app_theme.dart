@@ -1,0 +1,65 @@
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
+
+class AppPalette {
+  const AppPalette._({
+    required this.brightness,
+    required this.background,
+    required this.surface,
+    required this.chrome,
+    required this.separator,
+    required this.accent,
+    required this.muted,
+    required this.error,
+  });
+
+  static const day = AppPalette._(
+    brightness: Brightness.light,
+    background: Color(0xfff2f5f8),
+    surface: Color(0xffffffff),
+    chrome: Color(0xffe9eff5),
+    separator: Color(0xffcbd6e1),
+    accent: Color(0xff185c99),
+    muted: Color(0xff4d6070),
+    error: Color(0xffa12628),
+  );
+
+  static const night = AppPalette._(
+    brightness: Brightness.dark,
+    background: Color(0xff111418),
+    surface: Color(0xff1a1f25),
+    chrome: Color(0xff1a1f25),
+    separator: Color(0xff313840),
+    accent: Color(0xff83c5ed),
+    muted: Color(0xffa4afbc),
+    error: Color(0xffffaaa7),
+  );
+
+  static AppPalette of(BuildContext context) =>
+      FluentTheme.of(context).brightness == Brightness.dark ? night : day;
+
+  final Brightness brightness;
+  final Color background, surface, chrome, separator, accent, muted, error;
+
+  Color get desktopToolbar =>
+      brightness == Brightness.dark ? const Color(0xff252d36) : surface;
+
+  FluentThemeData get theme => FluentThemeData(
+    brightness: brightness,
+    accentColor: Colors.blue,
+    scaffoldBackgroundColor: background,
+  );
+
+  SystemUiOverlayStyle get systemUiStyle => SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarIconBrightness: brightness == Brightness.light
+        ? Brightness.dark
+        : Brightness.light,
+    statusBarBrightness: brightness,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: brightness == Brightness.light
+        ? Brightness.dark
+        : Brightness.light,
+    systemNavigationBarContrastEnforced: false,
+  );
+}
