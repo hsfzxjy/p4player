@@ -10,7 +10,7 @@ const browserVideoButtonsScript = r'''
       const width = innerWidth, height = innerHeight;
       for (const [video, entry] of videoButtons) {
         let transform = '';
-        if (video.isConnected && !backgrounded && !mediaLock?.root.contains(video)) {
+        if (video.isConnected && !backgrounded && !within(mediaLock?.root, video)) {
           const rect = video.getBoundingClientRect();
           if (rect.width >= 48 && rect.height >= 32 &&
               rect.right > 0 && rect.bottom > 0 && rect.left < width && rect.top < height &&
@@ -56,8 +56,9 @@ const browserVideoButtonsScript = r'''
     button.setAttribute('aria-label', button.title);
   };
   const updateVideoButtons = (videos) => {
+    const currentVideos = new Set(videos);
     for (const [video, {host}] of videoButtons) {
-      if (video.isConnected && host.isConnected) continue;
+      if (currentVideos.has(video) && video.isConnected && host.isConnected) continue;
       host.remove();
       videoButtonResize.unobserve(video);
       videoButtons.delete(video);
@@ -89,7 +90,7 @@ const browserVideoButtonsScript = r'''
       button.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        if (event.isTrusted && !host.hidden && !backgrounded && !mediaLock?.root.contains(video)) {
+        if (event.isTrusted && !host.hidden && !backgrounded && !within(mediaLock?.root, video)) {
           activateVideo(video);
         }
       });

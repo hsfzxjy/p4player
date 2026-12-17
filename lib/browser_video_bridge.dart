@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'browser_manifest_probe_script.dart';
 import 'browser_history.dart';
 import 'browser_video_buttons_script.dart';
 import 'browser_media_takeover_script.dart';
+import 'browser_shadow_media_script.dart';
 import 'web_video_resolver.dart';
 
 const browserVideoHandler = 'p4playerVideo';
@@ -38,8 +40,8 @@ const browserVideoScript =
   const all = new Map(), playlists = new Map(), anchors = new Map();
   const ids = new WeakMap(), scannedScripts = new WeakSet(), encryptedVideos = new WeakSet();
   const configuredSources = [], protectedScopes = new Set();
-  const protectedArea = (element) => [...protectedScopes].some((owner) => owner?.contains(element)) ||
-    (protectedScopes.has(null) && document.querySelectorAll('video,iframe').length === 1);
+  const protectedArea = (element) => [...protectedScopes].some((owner) => within(owner, element)) ||
+    (protectedScopes.has(null) && mediaQuery(document, 'video,iframe').length === 1);
   const protectedVideo = (video) => !!video.mediaKeys || encryptedVideos.has(video) || protectedArea(video);
   const frameTag = 'p4player-inline-media';
   const validAnchor = (id) => typeof id === 'string' && /^media-\d{1,6}$/.test(id);
@@ -57,6 +59,7 @@ const browserVideoScript =
     configuredSources.length = 0;
     stopDiscoveryRetries();
     protectedScopes.clear();
+    xmlResources.clear();
     activeVideo = null;
     activeUntil = 0;
     lastReport = '';
@@ -122,6 +125,11 @@ const browserVideoScript =
     return entry;
   };
 
+  const hasMediaSource = (video) => !!(video.currentSrc || video.srcObject ||
+    video.getAttribute('src') || video.querySelector('source[src]'));
+
+  const hasMediaSourceOrFrame = (element) => element.matches('iframe') || hasMediaSource(element);
+
   const fromVideo = (video) => {
     if (protectedVideo(video)) return [];
     const title = video.getAttribute('title') || video.getAttribute('aria-label') || '';
@@ -147,7 +155,7 @@ const browserVideoScript =
   const scopeFor = (script) => {
     for (let element = script.parentElement; element && element !== document.body &&
          element !== document.head; element = element.parentElement) {
-      const embedded = [...element.querySelectorAll('video, iframe[src]')].find((item) =>
+      const embedded = mediaQuery(element, 'video, iframe[src]').find((item) =>
         usable(item) && (item.matches('video') || urlFor(item.getAttribute('src'))));
       if (embedded) return embedded;
       if (usable(element)) return element;
@@ -165,7 +173,7 @@ const browserVideoScript =
   };
 
   const scanScripts = () => {
-    for (const script of document.querySelectorAll('script:not([src])')) {
+    for (const script of mediaQuery(document, 'script:not([src])')) {
       if (scannedScripts.has(script)) continue;
       const code = script.textContent || '';
       if (code.length) scannedScripts.add(script);
@@ -215,15 +223,26 @@ const browserVideoScript =
   const scan = () => {
     syncRoute();
     const direct = new Set();
-    const videos = [...document.querySelectorAll('video')];
+    for (const [root, observer] of openMediaRoots) {
+      if (!root.host.isConnected) {
+        observer.disconnect();
+        openMediaRoots.delete(root);
+      }
+    }
+    const videos = mediaQuery(document, 'video');
     scanScripts();
-    updateVideoButtons(videos);
+    const sourcedRoots = new Set(videos.filter(hasMediaSource).map((video) => video.getRootNode()));
+    updateVideoButtons(videos.filter((video) => {
+      const root = video.getRootNode();
+      return root === document || hasMediaSource(video) || !sourcedRoots.has(root);
+    }));
+    probeOpaqueManifest(videos);
     for (const video of videos) {
       for (const item of fromVideo(video)) direct.add(item.url);
     }
     const visible = videos.filter((video) => usable(video, true));
     for (const group of configuredSources) {
-      const related = group.owner ? visible.filter((video) => group.owner.contains(video)) :
+      const related = group.owner ? visible.filter((video) => within(group.owner, video)) :
         configuredSources.length === 1 ? visible : [];
       if (related.length !== 1 || protectedVideo(related[0])) continue;
       for (const url of group.urls) {
@@ -282,7 +301,7 @@ const browserVideoScript =
     const current = urlFor(video.currentSrc)?.href;
     const keys = new Set(direct.map((item) => renditionKey(item.url)).filter(Boolean));
     const scopedGroups = configuredSources.filter((group) =>
-      group.owner?.contains(video) && group.owner.querySelectorAll('video,iframe').length <= 1);
+      within(group.owner, video) && mediaQuery(group.owner, 'video,iframe').filter(hasMediaSourceOrFrame).length <= 1);
     const singleVideo = [...videoButtons.keys()].filter((item) => usable(item, true)).length === 1;
     const relatedGroups = scopedGroups.length ? scopedGroups :
       singleVideo && configuredSources.length === 1 ? configuredSources : [];
@@ -299,7 +318,7 @@ const browserVideoScript =
     const matches = [...all.values()].filter((item) => {
       const owner = anchors.get(item.anchor);
       return owner === video || (!owner && keys.has(renditionKey(item.url))) ||
-        (item.priority >= 1 && owner?.contains(video) && owner.querySelectorAll('video,iframe').length === 1);
+        (item.priority >= 1 && within(owner, video) && mediaQuery(owner, 'video,iframe').filter(hasMediaSourceOrFrame).length === 1);
     });
     const unique = new Map();
     for (const item of [direct.find((item) => item.url === current), ...direct,
@@ -374,7 +393,7 @@ const browserVideoScript =
     backgrounded = !visible;
     scheduleVideoButtonLayout();
     if (backgrounded) {
-      for (const media of document.querySelectorAll('video, audio')) media.pause();
+      for (const media of mediaQuery(document, 'video, audio')) media.pause();
     }
     for (let i = 0; i < window.frames.length; i++) {
       window.frames[i].postMessage({[frameTag]: {kind: 'visibility', visible}}, '*');
@@ -382,18 +401,26 @@ const browserVideoScript =
   };
 
 ''' +
+    browserShadowMediaScript +
+    browserManifestProbeScript +
     browserMediaTakeoverScript +
     browserVideoButtonsScript +
-    r'''  document.addEventListener('play', played, true);
-  document.addEventListener('playing', played, true);
-  document.addEventListener('encrypted', (event) => {
-    if (!(event.target instanceof HTMLVideoElement) || !event.isTrusted) return;
-    encryptedVideos.add(event.target);
-    if (mediaLock?.root.contains(event.target)) loseLock(mediaLock);
-    schedule();
-  }, true);
-  document.addEventListener('loadedmetadata', schedule, true);
-  document.addEventListener('emptied', schedule, true);
+    r'''  const bindMediaEvents = (root) => {
+    root.addEventListener('play', played, true);
+    root.addEventListener('playing', played, true);
+    root.addEventListener('encrypted', (event) => {
+      if (!(event.target instanceof HTMLVideoElement) || !event.isTrusted) return;
+      encryptedVideos.add(event.target);
+      if (within(mediaLock?.root, event.target)) loseLock(mediaLock);
+      schedule();
+    }, true);
+    root.addEventListener('volumechange', (event) => {
+      if (event.target instanceof HTMLMediaElement) suppress(event.target);
+    }, true);
+    root.addEventListener('loadedmetadata', schedule, true);
+    root.addEventListener('emptied', schedule, true);
+  };
+  bindMediaEvents(document);
   window.addEventListener('flutterInAppWebViewPlatformReady', schedule);
   window.addEventListener('p4playerPageVisibility-false', () => setForeground(false));
   window.addEventListener('p4playerPageVisibility-true', () => setForeground(true));
@@ -417,7 +444,7 @@ const browserVideoScript =
       return;
     }
     if (!['report', 'offer', 'activate'].includes(message.kind) || !Array.isArray(message.items)) return;
-    const iframe = [...document.querySelectorAll('iframe')].find((item) => item.contentWindow === event.source);
+    const iframe = mediaQuery(document, 'iframe').find((item) => item.contentWindow === event.source);
     if (!iframe || protectedArea(iframe)) return;
     if (message.kind === 'report') {
       const urls = new Set(message.items.slice(0, 64).map((item) => urlFor(item?.url)?.href));
@@ -444,14 +471,14 @@ const browserVideoScript =
           message.framePath.length > 8 || !message.framePath.every(validAnchor)) return;
       const anchor = anchorFor(iframe);
       const candidates = message.protected ? [] : items.length ? items :
-        [...playlists.values()].filter((item) => anchors.get(item.anchor)?.contains(iframe));
+        [...playlists.values()].filter((item) => within(anchors.get(item.anchor), iframe));
       const framePath = window === window.top ? message.framePath : [anchor, ...message.framePath];
       safely(bridge({kind: 'activate', items: candidates.map((item) => ({...item, anchor})),
         framePath, protected: message.protected === true}));
     } else if (message.kind === 'offer' && !mounted) {
       const known = [...playlists.values()].filter((item) => {
         const owner = anchors.get(item.anchor);
-        if (owner === iframe || owner?.contains(iframe)) return true;
+        if (owner === iframe || within(owner, iframe)) return true;
         // Some players replace a placeholder iframe with an equally sized
         // cross-origin iframe. The actual play event identifies the new frame.
         if (!usable(owner)) return false;
@@ -471,7 +498,7 @@ const browserVideoScript =
     }
     return false;
   };
-  new MutationObserver((records) => {
+  const observeMediaChanges = (records) => {
     let layoutChanged = false, discoveryChanged = false;
     for (const record of records) {
       if (record.type === 'attributes') {
@@ -481,6 +508,9 @@ const browserVideoScript =
           discoveryChanged = true;
         }
       } else {
+        for (const node of record.addedNodes) {
+          if (node.shadowRoot) observeMediaRoot(node.shadowRoot);
+        }
         for (const nodes of [record.addedNodes, record.removedNodes]) {
           if (!layoutChanged) {
             for (const node of nodes) {
@@ -497,9 +527,12 @@ const browserVideoScript =
       scheduleVideoButtonLayout();
     }
     if (discoveryChanged) schedule();
-  }).observe(document, {
+  };
+  const mediaMutationOptions = {
     subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'hidden', 'style', 'class'],
-  });
+  };
+  new MutationObserver(observeMediaChanges).observe(document, mediaMutationOptions);
+  installOpenMediaRoots();
 
   try {
     new PerformanceObserver((list) => {
@@ -508,13 +541,14 @@ const browserVideoScript =
       const bySource = new Map();
       for (const entry of list.getEntries()) {
         if (entry.startTime < routeBegan) continue;
-        const type = entry.contentType || '';
+        if (rememberXmlResource(entry)) found = true;
+        const type = entry.contentType ||'';
         if (entry.initiatorType !== 'video' && !/mpegurl|dash\+xml/i.test(type) &&
             !/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(entry.name)) continue;
         const uri = urlFor(entry.name);
         if (!uri) continue;
         if (!videos) {
-          videos = [...document.querySelectorAll('video')].filter((video) => usable(video));
+          videos = mediaQuery(document, 'video').filter((video) => usable(video));
           for (const video of videos) {
             const source = urlFor(video.currentSrc)?.href;
             if (source && !bySource.has(source)) bySource.set(source, video);

@@ -81,6 +81,32 @@ void main() {
               }
             }, 120);
           </script></body></html>''');
+        } else if (path == '/shadow-media') {
+          response.write(r'''
+          <!doctype html><title>Open shadow media fixture</title>
+          <div id="component"></div>
+          <script>
+            setTimeout(() => {
+              const root = document.querySelector('#component').attachShadow({mode:'open'});
+              const video = document.createElement('video');
+              video.style.cssText = 'width:320px;height:180px;display:block';
+              root.append(video);
+              video.src = URL.createObjectURL(new MediaSource());
+              for (const path of ['/plain-xml', '/protected-xml', '/adaptive-stream']) {
+                fetch(path).then(r => r.text()).catch(() => {});
+              }
+            }, 120);
+          </script>''');
+        } else if (path == '/plain-xml' ||
+            path == '/protected-xml' ||
+            path == '/adaptive-stream') {
+          response.headers.contentType = ContentType('application', 'xml');
+          response.write(switch (path) {
+            '/plain-xml' => '<catalog/>',
+            '/protected-xml' =>
+              '<MPD><Period><ContentProtection/></Period></MPD>',
+            _ => '<MPD><Period/></MPD>',
+          });
         } else if (path == '/with-missing-resource') {
           response.write('''
             <!doctype html><title>Healthy main document</title>
@@ -572,6 +598,28 @@ void main() {
             banner.evaluate().isEmpty,
         'a successful navigation clears the failure',
       );
+
+      await go('/shadow-media');
+      await waitFor(
+        tester,
+        () => browser.discovered.keys.any(
+          (uri) => uri.path == '/adaptive-stream',
+        ),
+        'a DASH manifest without a suffix for a video in an open shadow root',
+      );
+      expect(browser.discovered.keys.map((uri) => uri.path), [
+        '/adaptive-stream',
+      ]);
+      expect(browser.discovered.values.single.anchor, isNotNull);
+      selected = null;
+      await tester.tap(find.text('Play here (1)'));
+      await waitFor(
+        tester,
+        () => selected?.uri.path == '/adaptive-stream',
+        'in-place open-shadow handoff',
+      );
+      expect(find.text('Inline fixture playback'), findsOneWidget);
+      await browser.dismissInline();
 
       await browser.controller?.stopLoading();
       await browser.controller?.loadUrl(

@@ -6,13 +6,13 @@ const browserMediaTakeoverScript = r'''
     const box = element.getBoundingClientRect();
     let root = element;
     for (let i = 0; i < 4; i++) {
-      const parent = root.parentElement;
+      const parent = root.parentElement || root.getRootNode()?.host;
       if (!parent || parent === document.body || parent === document.documentElement) break;
       const b = parent.getBoundingClientRect();
       const slack = 24;
       if (Math.abs(b.left - box.left) > slack || Math.abs(b.top - box.top) > slack ||
           Math.abs(b.right - box.right) > slack || Math.abs(b.bottom - box.bottom) > slack ||
-          parent.querySelectorAll('video,iframe').length > 1) break;
+          mediaQuery(parent, 'video,iframe').filter(hasMediaSourceOrFrame).length > 1) break;
       root = parent;
     }
     return root;
@@ -22,18 +22,18 @@ const browserMediaTakeoverScript = r'''
   const pendingLocks = new Map();
   const domMedia = (root) => [
     ...(root.matches?.('video,audio') ? [root] : []),
-    ...root.querySelectorAll('video,audio'),
+    ...mediaQuery(root, 'video,audio'),
   ];
   const domFrames = (root, manual = false) => [
     ...(root.matches?.('iframe') ? [root] : []),
-    ...root.querySelectorAll('iframe'),
+    ...mediaQuery(root, 'iframe'),
   ].filter((frame) => frame.contentWindow && usable(frame, manual));
 
   const post = (target, kind, token, extra = {}) =>
     target.postMessage({[frameTag]: {kind, token, ...extra}}, '*');
 
   const suppress = (media) => {
-    if (!mediaLock || !mediaLock.root.contains(media)) return false;
+    if (!mediaLock || !within(mediaLock.root, media)) return false;
     if (!mediaLock.states.has(media)) {
       mediaLock.states.set(media, {muted: media.muted, resume: !media.paused && !media.ended});
     }
@@ -105,7 +105,7 @@ const browserMediaTakeoverScript = r'''
           mediaTreeChanged(addedNodes, 'video,audio,iframe') ||
           mediaTreeChanged(removedNodes, 'video,audio,iframe'))) return;
       for (const [item, state] of lock.states) {
-        if (!root.contains(item)) {
+        if (!within(root, item)) {
           lock.states.delete(item);
           item.muted = state.muted;
         }
@@ -116,7 +116,11 @@ const browserMediaTakeoverScript = r'''
       }
       if (domFrames(root, framePath !== null).some((frame) => !lock.frames.has(frame))) loseLock(lock);
     });
-    lock.observer.observe(root, {childList: true, subtree: true});
+    const lockOptions = {childList: true, subtree: true};
+    lock.observer.observe(root, lockOptions);
+    for (const shadow of openMediaRoots.keys()) {
+      if (within(root, shadow.host)) lock.observer.observe(shadow, lockOptions);
+    }
     const children = await Promise.all(frames.map((frame) => askFrame(frame, token, framePath, source)));
     lock.position ||= children.find((child) => Number.isFinite(child.position) && child.position > 0)?.position ?? 0;
     return mediaLock === lock && !lock.lost && quiet && children.every((child) => child.ok === true);
@@ -139,7 +143,7 @@ const browserMediaTakeoverScript = r'''
   const recoverVideo = (id, source) => {
     const original = anchors.get(id);
     if (original?.isConnected || !source) return original;
-    const matches = [...document.querySelectorAll('video')].filter((video) =>
+    const matches = mediaQuery(document, 'video').filter((video) =>
       usable(video, true) && !protectedVideo(video) && candidatesFor(video, true).some((item) => item.url === source));
     return matches.length === 1 ? matches[0] : original;
   };
@@ -209,7 +213,5 @@ const browserMediaTakeoverScript = r'''
     if (token) window.__p4playerUnmount(token);
   });
 
-  document.addEventListener('volumechange', (event) => {
-    if (event.target instanceof HTMLMediaElement) suppress(event.target);
-  }, true);
+
 ''';
