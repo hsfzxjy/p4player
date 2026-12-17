@@ -66,7 +66,7 @@ class PagePlaybackState extends State<PagePlayback> {
   final _orientation = AndroidFullscreenOrientation();
   StreamSubscription<String>? _errors;
   StreamSubscription<VideoParams>? _videoParams;
-  Completer<bool>? _preparing;
+  Completer<bool>? _preparing, _cancelProbe;
   String? _source, _error;
   bool _probeMuted = false;
   Uri? _sourcePage;
@@ -181,6 +181,8 @@ class PagePlaybackState extends State<PagePlayback> {
     _playingOperation++;
     final pending = _preparing;
     if (pending != null && !pending.isCompleted) pending.complete(false);
+    final cancel = _cancelProbe;
+    if (cancel != null && !cancel.isCompleted) cancel.complete(false);
     unawaited(_release());
     if (_orientation.active) unawaited(_orientation.restore());
     _focus.dispose();
@@ -255,7 +257,7 @@ class PagePlaybackState extends State<PagePlayback> {
         final pending = _preparing;
         if (pending == null || _error != null) return false;
         if (!await waitForBrowserVideo(_video!, pending)) {
-          await player.pause();
+          if (current()) await player.pause();
           return false;
         }
         if (!current()) return false;
@@ -270,7 +272,9 @@ class PagePlaybackState extends State<PagePlayback> {
         setState(() => _opening = false);
         if (!handoff && widget.active) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && widget.active) _focus.requestFocus();
+            if (mounted && operation == _playingOperation && widget.active) {
+              _focus.requestFocus();
+            }
           });
         }
       }
@@ -280,8 +284,12 @@ class PagePlaybackState extends State<PagePlayback> {
   Future<bool> _prepare(WebVideo video) async {
     if (!widget.active || _opening || _preparing != null) return false;
     final ready = _preparing = Completer<bool>();
+    final cancel = _cancelProbe = Completer<bool>();
     try {
-      return await _open(video, play: false, handoff: true).timeout(
+      return await Future.any([
+        _open(video, play: false, handoff: true),
+        cancel.future,
+      ]).timeout(
         const Duration(seconds: 18),
         onTimeout: () {
           if (_preparing == ready && mounted && !ready.isCompleted) {
@@ -299,6 +307,7 @@ class PagePlaybackState extends State<PagePlayback> {
       );
     } finally {
       if (_preparing == ready) _preparing = null;
+      if (_cancelProbe == cancel) _cancelProbe = null;
     }
   }
 
@@ -320,7 +329,9 @@ class PagePlaybackState extends State<PagePlayback> {
       if (!mounted || operation != _playingOperation || !widget.active) return;
       _probeMuted = false;
       await player.play();
-      if (mounted && widget.active) _focus.requestFocus();
+      if (mounted && operation == _playingOperation && widget.active) {
+        _focus.requestFocus();
+      }
     }
   }
 
@@ -328,7 +339,10 @@ class PagePlaybackState extends State<PagePlayback> {
     _remember();
     _playingOperation++;
     final pending = _preparing;
+    final wasProbe = _probeMuted;
     if (pending != null && !pending.isCompleted) pending.complete(false);
+    final cancel = _cancelProbe;
+    if (cancel != null && !cancel.isCompleted) cancel.complete(false);
     if (_full) await toggleFullscreen();
     if (!mounted) return;
     final player = _player;
@@ -340,7 +354,20 @@ class PagePlaybackState extends State<PagePlayback> {
       _error = null;
       _opening = false;
     });
-    await player?.stop();
+    if (wasProbe) {
+      // Probes never become audible. Detach rather than waiting on a native
+      // queue that may still be trying to open an unresponsive stream.
+      unawaited(_release().catchError((Object _) {}));
+    } else {
+      try {
+        await player?.stop().timeout(const Duration(seconds: 2));
+      } on TimeoutException {
+        if (identical(_player, player)) {
+          unawaited(_release().catchError((Object _) {}));
+        }
+        rethrow;
+      }
+    }
   }
 
   Future<void> _updateOrientation(VideoParams params) async {

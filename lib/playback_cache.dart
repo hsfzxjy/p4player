@@ -4,6 +4,13 @@ class BufferedRange {
   const BufferedRange(this.start, this.end);
 
   final Duration start, end;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BufferedRange && start == other.start && end == other.end;
+
+  @override
+  int get hashCode => Object.hash(start, end);
 }
 
 class PlaybackCache {

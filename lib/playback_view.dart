@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' as m;
@@ -54,7 +55,10 @@ class _PlaybackViewState extends State<PlaybackView> {
   final subscriptions = <StreamSubscription<dynamic>>[];
   Timer? hintTimer, controlsTimer, cacheTimer;
   PlaybackCache cache = const PlaybackCache();
+  int cacheGeneration = 0;
   bool readingCache = false;
+  final controlsClock = Stopwatch()..start();
+  Duration lastControlActivity = Duration.zero;
   String? hint;
   Duration? preview;
   bool visible = true, hovering = false;
@@ -63,6 +67,7 @@ class _PlaybackViewState extends State<PlaybackView> {
   late double dragVolume, dragBrightness;
   late Duration dragPosition;
   Offset? dragStart;
+  int? lastDragLevel;
   Offset drag = Offset.zero;
   Axis? dragAxis;
   PlayerAction doubleTap = PlayerAction.forward;
@@ -80,10 +85,18 @@ class _PlaybackViewState extends State<PlaybackView> {
         refresh();
         revealControls();
       }),
-      player.stream.position.listen((_) => refresh()),
-      player.stream.duration.listen((_) => refresh()),
-      player.stream.volume.listen((_) => refresh()),
-      player.stream.rate.listen((_) => refresh()),
+      player.stream.position.listen((_) {
+        if (visible && preview == null) refresh();
+      }),
+      player.stream.duration.listen((_) {
+        if (visible) refresh();
+      }),
+      player.stream.volume.listen((_) {
+        if (visible) refresh();
+      }),
+      player.stream.rate.listen((_) {
+        if (visible) refresh();
+      }),
       player.stream.buffering.listen((_) => refresh()),
     ]);
     watchCache();
@@ -97,61 +110,99 @@ class _PlaybackViewState extends State<PlaybackView> {
   void didUpdateWidget(covariant PlaybackView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active != oldWidget.active ||
-        widget.remoteSource != oldWidget.remoteSource) {
+        widget.remoteSource != oldWidget.remoteSource ||
+        widget.opening != oldWidget.opening) {
       watchCache();
     }
+    if (!widget.active) cancelControlsTimer();
   }
 
   void watchCache() {
+    final generation = ++cacheGeneration;
     cacheTimer?.cancel();
     cache = const PlaybackCache();
-    if (!widget.active || widget.remoteSource == null) return;
+    if (!widget.active || widget.remoteSource == null || widget.opening) return;
     cacheTimer = Timer.periodic(
       const Duration(milliseconds: 500),
-      (_) => unawaited(updateCache()),
+      (_) => unawaited(updateCache(generation)),
     );
   }
 
-  Future<void> updateCache() async {
+  Future<void> updateCache(int generation) async {
     final source = widget.remoteSource;
     final native = player.platform;
-    if (source == null ||
+    final buffering = player.state.buffering;
+    if (!mounted ||
+        !widget.active ||
+        source == null ||
         widget.opening ||
+        generation != cacheGeneration ||
         readingCache ||
+        (!visible && !buffering && cache.seekable != null) ||
         native is! NativePlayer) {
       return;
     }
 
-    readingCache = true;
+    bool current() => mounted && widget.active && generation == cacheGeneration;
     try {
-      final values = await Future.wait([
-        native.getProperty('demuxer-cache-state'),
-        native.getProperty('cache-speed'),
-        native.getProperty('seekable'),
-      ]);
-      if (!mounted || source != widget.remoteSource) return;
-      final next = PlaybackCache.read(
-        values[0],
-        speed: double.tryParse(values[1]),
-        seekable: switch (values[2]) {
-          'yes' => true,
-          'no' => false,
-          _ => null,
-        },
+      final values = await readCacheProperties(
+        Future.wait([
+          native.getProperty('demuxer-cache-state'),
+          native.getProperty('seekable'),
+        ]),
       );
-      setState(() => cache = next);
+      if (!current()) return;
+      final seekable = switch (values[1]) {
+        'yes' => true,
+        'no' => false,
+        _ => cache.seekable,
+      };
+      var next = PlaybackCache.read(values[0], seekable: seekable);
+      if (buffering && next.bytesPerSecond == null) {
+        final speed = await readCacheProperties(
+          native.getProperty('cache-speed'),
+        );
+        if (!current()) return;
+        next = PlaybackCache(
+          ranges: next.ranges,
+          seekable: seekable,
+          bytesPerSecond: double.tryParse(speed),
+        );
+      }
+      final changed =
+          next.seekable != cache.seekable ||
+          (visible && !listEquals(next.ranges, cache.ranges)) ||
+          (player.state.buffering &&
+              bufferSpeedText(next.bytesPerSecond) !=
+                  bufferSpeedText(cache.bytesPerSecond));
+      if (changed) {
+        setState(() => cache = next);
+      } else {
+        cache = next;
+      }
+    } on TimeoutException {
+      // A wedged decoder may still own the request. Don't queue more reads
+      // behind it; a new source or activation starts a fresh sampling session.
+      if (current()) cacheTimer?.cancel();
     } catch (_) {
       // Playback and gestures continue even if cache telemetry is unavailable.
-    } finally {
-      readingCache = false;
     }
+  }
+
+  Future<T> readCacheProperties<T>(Future<T> pending) {
+    readingCache = true;
+    // A Dart timeout stops waiting, not the native request. Keep the
+    // single-flight guard until the underlying call actually settles.
+    return pending
+        .whenComplete(() => readingCache = false)
+        .timeout(const Duration(seconds: 2));
   }
 
   bool get canSeek =>
       player.state.duration > Duration.zero && cache.seekable != false;
 
   void refresh() {
-    if (mounted) setState(() {});
+    if (mounted && widget.active) setState(() {});
   }
 
   Future<void> readBrightness() async {
@@ -174,16 +225,38 @@ class _PlaybackViewState extends State<PlaybackView> {
     super.dispose();
   }
 
-  void revealControls() {
-    if (!mounted) return;
-    if (!visible) setState(() => visible = true);
+  void cancelControlsTimer() {
     controlsTimer?.cancel();
+    controlsTimer = null;
+  }
+
+  void revealControls() {
+    if (!mounted || !widget.active) return;
+    if (!visible) setState(() => visible = true);
+    lastControlActivity = controlsClock.elapsed;
     if (player.state.playing && !hovering) {
-      controlsTimer = Timer(const Duration(seconds: 3), () {
-        if (mounted && player.state.playing && !hovering && preview == null) {
-          setState(() => visible = false);
-        }
-      });
+      controlsTimer ??= Timer(const Duration(seconds: 3), hideControlsIfIdle);
+    } else {
+      cancelControlsTimer();
+    }
+  }
+
+  void hideControlsIfIdle() {
+    controlsTimer = null;
+    if (!mounted ||
+        !widget.active ||
+        !player.state.playing ||
+        hovering ||
+        preview != null) {
+      return;
+    }
+    final remaining =
+        const Duration(seconds: 3) -
+        (controlsClock.elapsed - lastControlActivity);
+    if (remaining > Duration.zero) {
+      controlsTimer = Timer(remaining, hideControlsIfIdle);
+    } else if (visible) {
+      setState(() => visible = false);
     }
   }
 
@@ -316,6 +389,7 @@ class _PlaybackViewState extends State<PlaybackView> {
   void startPan(DragStartDetails details) {
     dragStart = details.localPosition;
     drag = Offset.zero;
+    lastDragLevel = null;
     dragAxis = null;
     dragPosition = player.state.position;
     dragVolume = player.state.volume;
@@ -337,12 +411,11 @@ class _PlaybackViewState extends State<PlaybackView> {
         player.state.duration.inMilliseconds.toDouble(),
         120000,
       );
-      setState(
-        () => preview = clampSeek(
-          dragPosition + Duration(milliseconds: (distance * span).round()),
-          player.state.duration,
-        ),
+      final target = clampSeek(
+        dragPosition + Duration(milliseconds: (distance * span).round()),
+        player.state.duration,
       );
+      if (target != preview) setState(() => preview = target);
     } else if (dragAxis == Axis.vertical) {
       final mode = start.dx < size.width / 2
           ? settings.leftSlide
@@ -350,9 +423,17 @@ class _PlaybackViewState extends State<PlaybackView> {
       final fraction = -drag.dy / math.max(size.height, 1);
       switch (mode) {
         case SlideAction.volume:
-          volumeTo(dragVolume + fraction * 100);
+          final level = (dragVolume + fraction * 100).clamp(0, 100).round();
+          if (level == lastDragLevel) return;
+          lastDragLevel = level;
+          volumeTo(level.toDouble());
         case SlideAction.brightness:
-          brightness = (dragBrightness + fraction).clamp(0, 1);
+          final level = ((dragBrightness + fraction) * 100)
+              .clamp(0, 100)
+              .round();
+          if (level == lastDragLevel) return;
+          lastDragLevel = level;
+          brightness = level / 100;
           unawaited(
             ScreenBrightness.instance
                 .setApplicationScreenBrightness(brightness)
@@ -378,7 +459,7 @@ class _PlaybackViewState extends State<PlaybackView> {
 
   void toggleControls() {
     if (visible) {
-      controlsTimer?.cancel();
+      cancelControlsTimer();
       setState(() => visible = false);
     } else {
       revealControls();
@@ -451,7 +532,7 @@ class _PlaybackViewState extends State<PlaybackView> {
       child: MouseRegion(
         onEnter: (_) {
           hovering = visible;
-          if (hovering) controlsTimer?.cancel();
+          if (hovering) cancelControlsTimer();
         },
         onExit: (_) {
           if (!hovering) return;
