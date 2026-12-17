@@ -57,6 +57,12 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Serialize PDB writes for the media_kit plugin during parallel MSVC Debug builds.
+if(MSVC AND TARGET media_kit_libs_windows_video_plugin)
+  target_compile_options(media_kit_libs_windows_video_plugin PRIVATE
+    "$<$<CONFIG:Debug>:/FS>")
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
