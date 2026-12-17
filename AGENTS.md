@@ -19,3 +19,6 @@ Check Git status and recent commits before editing.
 - Reuse existing utilities first; prefer standard library/native APIs over new dependencies.
 - Do not add unnecessary tests, docstrings, or config knobs.
 - Stop and ask before expanding scope or changing public APIs.
+
+- Keep source files focused on one responsibility. Separate playback UI, input, persistence, and app startup when they change independently.
+- Never stage or commit generated binaries, APKs, build directories, or other local build output.
