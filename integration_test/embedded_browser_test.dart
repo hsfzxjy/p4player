@@ -81,6 +81,13 @@ void main() {
               }
             }, 120);
           </script></body></html>''');
+        } else if (path == '/with-missing-resource') {
+          response.write('''
+            <!doctype html><title>Healthy main document</title>
+            <p>Healthy main document</p><img src="/missing-image.png">
+          ''');
+        } else if (path == '/missing-image.png') {
+          response.statusCode = HttpStatus.notFound;
         } else if (path == '/spa') {
           response.write(r'''
           <!doctype html><title>Same-document fixture</title>
@@ -480,6 +487,82 @@ void main() {
       );
       expect(selected!.uri.path, '/spa-old.mp4');
       await browser.dismissInline();
+
+      await go('/with-missing-resource');
+      await waitFor(
+        tester,
+        () =>
+            browser.pageTitle == 'Healthy main document' &&
+            browser.progress == 100 &&
+            counts.containsKey('/missing-image.png'),
+        'a healthy document with a missing image',
+      );
+      final banner = find.byKey(const ValueKey('browser-notice'));
+      expect(banner, findsNothing);
+
+      final webView = find.byType(InAppWebView);
+      final callbacks = tester.widget<InAppWebView>(webView).platform.params;
+      final native = browser.controller!;
+      final healthy = WebUri('$root/with-missing-resource');
+      callbacks.onLoadStart!(native, healthy);
+      callbacks.onProgressChanged!(native, 100);
+      await tester.pump();
+      final viewport = tester.getRect(webView);
+      void report(
+        WebUri address,
+        WebResourceErrorType type, {
+        bool main = true,
+      }) {
+        callbacks.onReceivedError!(
+          native,
+          WebResourceRequest(url: address, isForMainFrame: main),
+          WebResourceError(type: type, description: 'Fixture error'),
+        );
+      }
+
+      report(healthy, WebResourceErrorType.CANCELLED);
+      report(WebUri('$root/old-request'), WebResourceErrorType.HOST_LOOKUP);
+      report(healthy, WebResourceErrorType.HOST_LOOKUP, main: false);
+      await tester.pump();
+      expect(banner, findsNothing);
+
+      report(healthy, WebResourceErrorType.HOST_LOOKUP);
+      await tester.pump();
+      expect(banner, findsOneWidget);
+      expect(tester.getRect(webView), viewport);
+      tester.widget<InfoBar>(banner).onClose!();
+      await tester.pump();
+      expect(banner, findsNothing);
+      expect(tester.getRect(webView), viewport);
+      report(healthy, WebResourceErrorType.HOST_LOOKUP);
+      await tester.pump();
+      expect(
+        banner,
+        findsNothing,
+        reason: 'Dismissing does not re-arm the same failure',
+      );
+
+      final offline = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final offlineAddress = Uri.parse(
+        'http://127.0.0.1:${offline.port}/unreachable',
+      );
+      await offline.close();
+      await browser.navigate(offlineAddress);
+      await waitFor(
+        tester,
+        () => banner.evaluate().isNotEmpty,
+        'a real main-document connection failure',
+      );
+      await go('/with-missing-resource');
+      await waitFor(
+        tester,
+        () =>
+            browser.current?.path == '/with-missing-resource' &&
+            browser.progress == 100 &&
+            banner.evaluate().isEmpty,
+        'a successful navigation clears the failure',
+      );
+
       await browser.controller?.stopLoading();
       await browser.controller?.loadUrl(
         urlRequest: URLRequest(url: WebUri('about:blank')),

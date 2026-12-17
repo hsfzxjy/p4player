@@ -68,6 +68,10 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   int handoffSerial = 0, probeIndex = 0, probeCount = 0;
   BrowserVideoBounds? inlineBounds;
   String? error;
+  Uri? loadDestination, failedAddress;
+  bool loadFinished = false, loadNoticeDismissed = false;
+  static const _pageLoadError =
+      'Unable to open this page. Refresh or check the address.';
   bool ready = false, offering = false, dismissing = false;
   final _progress = ValueNotifier<int>(100);
   int get progress => _progress.value;
@@ -672,9 +676,14 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
           : NavigationActionPolicy.CANCEL;
     },
     onLoadStart: (_, url) {
-      if (!mounted) return;
+      final destination = browserAddress(url?.toString() ?? '');
+      if (!mounted || destination == null) return;
+      loadDestination = destination.removeFragment();
+      loadFinished = false;
       resetPageVideos(restore: false);
       setState(() {
+        failedAddress = null;
+        loadNoticeDismissed = false;
         pageTitle = null;
         error = null;
         _progress.value = 0;
@@ -683,8 +692,18 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     },
     onLoadStop: (browser, url) async {
       if (!mounted) return;
+      final address = browserAddress(url?.toString() ?? '')?.removeFragment();
+      if (address != null) {
+        loadFinished = true;
+        // WebView2 signals this only on a successful navigation. On Android,
+        // onPageFinished may also follow an error for the same document.
+        if (failedAddress != null &&
+            (Platform.isWindows || failedAddress != address)) {
+          setState(() => failedAddress = null);
+        }
+      }
       _progress.value = 100;
-      updateAddress(url, record: error == null);
+      updateAddress(url, record: failedAddress == null);
       if (!widget.visible) unawaited(setPageVisibility(false));
       final saved = restoreScroll;
       restoreScroll = null;
@@ -702,7 +721,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       final next = browserAddress(url?.toString() ?? '');
       final changed = next != current;
       if (changed) resetPageVideos(restore: true);
-      updateAddress(url, record: error == null);
+      updateAddress(url, record: failedAddress == null);
       if (changed && next != null) {
         unawaited(rescanPage(browser));
       }
@@ -722,14 +741,26 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       if (mounted) _progress.value = value;
     },
     onReceivedError: (_, request, errorInfo) {
-      if (mounted && request.isForMainFrame == true) {
-        setState(() {
-          _progress.value = 100;
-          error = 'Unable to open this page. Refresh or check the address.';
-        });
+      if (!mounted ||
+          request.isForMainFrame != true ||
+          loadFinished ||
+          errorInfo.type == WebResourceErrorType.CANCELLED ||
+          errorInfo.description == 'net::ERR_ABORTED') {
+        return;
       }
+      final address = browserAddress(request.url.toString())?.removeFragment();
+      if (address == null ||
+          address == failedAddress ||
+          (address != loadDestination &&
+              address != current?.removeFragment())) {
+        return;
+      }
+      _progress.value = 100;
+      setState(() => failedAddress = address);
     },
   );
+
+  bool get showLoadNotice => failedAddress != null && !loadNoticeDismissed;
 
   @override
   Widget build(BuildContext context) => ColoredBox(
@@ -779,24 +810,41 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
               ],
             ),
           ),
-        if (!widget.fullscreen && error != null)
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(
-              error!,
-              style: TextStyle(color: AppPalette.of(context).error),
-            ),
-          ),
         Expanded(
-          child: ready
-              ? browserViewport()
-              : Center(
-                  child: error == null
-                      ? MediaQuery.disableAnimationsOf(context)
-                            ? const Text('Opening browser…')
-                            : const ProgressRing()
-                      : const Text('Browser unavailable'),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ready
+                  ? browserViewport()
+                  : Center(
+                      child: error == null
+                          ? MediaQuery.disableAnimationsOf(context)
+                                ? const Text('Opening browser…')
+                                : const ProgressRing()
+                          : const Text('Browser unavailable'),
+                    ),
+              if (!widget.fullscreen && (showLoadNotice || error != null))
+                Positioned(
+                  top: 8,
+                  left: 8,
+                  right: 8,
+                  child: InfoBar(
+                    key: const ValueKey('browser-notice'),
+                    title: Text(showLoadNotice ? _pageLoadError : error!),
+                    severity: InfoBarSeverity.error,
+                    onClose: ready
+                        ? () => setState(() {
+                            if (showLoadNotice) {
+                              loadNoticeDismissed = true;
+                            } else {
+                              error = null;
+                            }
+                          })
+                        : null,
+                  ),
                 ),
+            ],
+          ),
         ),
       ],
     ),

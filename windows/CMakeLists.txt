@@ -58,6 +58,7 @@ add_subdirectory("runner")
 include(flutter/generated_plugins.cmake)
 include(webview_media_bridge.cmake)
 include(webview_shutdown.cmake)
+include(webview_navigation_events.cmake)
 
 # Serialize PDB writes for the media_kit plugin during parallel MSVC Debug builds.
 if(MSVC AND TARGET media_kit_libs_windows_video_plugin)
