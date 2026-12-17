@@ -32,6 +32,88 @@ Future<void> waitFor(
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('browser notices overlay a narrow native WebView', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final initialAddress = Uri.parse('about:blank');
+    final browserKey = GlobalKey<EmbeddedBrowserState>();
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      FluentApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return Center(
+              child: SizedBox(
+                width: 300,
+                height: 320,
+                child: EmbeddedBrowser(
+                  key: browserKey,
+                  history: BrowserHistory(preferences),
+                  memory: BrowserPageMemory(initialAddress),
+                  visible: true,
+                  onChanged: () {},
+                  onRestoreHistory: (_) {},
+                  onPrepare: (_) async => false,
+                  onPlay: (_, _) async {},
+                  onStop: () async {},
+                  inlinePlayer: const SizedBox.shrink(),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await waitFor(
+      tester,
+      () => browserKey.currentState?.controller != null,
+      'native WebView creation',
+    );
+    final browser = browserKey.currentState!;
+    final webView = find.byType(InAppWebView);
+    final viewport = tester.getRect(webView);
+    final background = find.byKey(const ValueKey('browser-notice-background'));
+
+    void expectFloatingNotice(String label) {
+      expect(find.text(label), findsOneWidget);
+      expect(tester.getRect(webView), viewport);
+      expect(
+        tester.getTopLeft(background),
+        viewport.topLeft + const Offset(8, 8),
+      );
+      final decoration =
+          tester.widget<DecoratedBox>(background).decoration as BoxDecoration;
+      expect(decoration.color!.a, allOf(greaterThan(0), lessThan(1)));
+    }
+
+    rebuild(() {
+      // The blank fixture has no tracked HTTP(S) address. A late initial
+      // history notification must not look like a navigation during the test.
+      browser.current = null;
+      browser.handoffToken = 'fixture-token';
+    });
+    await tester.pump();
+    expectFloatingNotice('Opening in p4player...');
+    await tester.tap(find.byKey(const ValueKey('cancel-browser-opening')));
+    await waitFor(
+      tester,
+      () => background.evaluate().isEmpty,
+      'cancel removes preparation notice',
+    );
+
+    const failure = 'No source produced a playable frame.';
+    rebuild(() => browser.error = failure);
+    await tester.pump();
+    expectFloatingNotice(failure);
+    await tester.tap(find.byKey(const ValueKey('dismiss-browser-notice')));
+    await tester.pump();
+    expect(background, findsNothing);
+    expect(tester.getRect(webView), viewport);
+  });
+
   testWidgets(
     'embedded WebView sees dynamic videos and navigates its own history',
     (tester) async {
@@ -173,6 +255,7 @@ void main() {
       final browserKey = GlobalKey<EmbeddedBrowserState>();
       var returns = 0;
       Completer<void>? stopGate;
+      Completer<void>? prepareGate;
       final history = BrowserHistory(preferences);
       final memory = BrowserPageMemory(Uri.parse('$root/home'));
       await tester.pumpWidget(
@@ -223,8 +306,10 @@ void main() {
                       visible: true,
                       onChanged: () => update(() {}),
                       onRestoreHistory: (_) {},
-                      onPrepare: (candidate) async =>
-                          candidate.uri.path != failedProbe,
+                      onPrepare: (candidate) async {
+                        await prepareGate?.future;
+                        return candidate.uri.path != failedProbe;
+                      },
                       onPlay: (video, _) async {
                         selected = video;
                       },
@@ -273,8 +358,35 @@ void main() {
             secondChoice.evaluate().isNotEmpty,
         'both named video choices appear',
       );
+      final initialViewport = tester.getRect(find.byType(InAppWebView));
+      final openingGate = prepareGate = Completer<void>();
       await tester.tap(secondChoice);
+      await waitFor(
+        tester,
+        () => find.textContaining('Opening in p4player').evaluate().isNotEmpty,
+        'opening notice remains visible while preparing playback',
+      );
+      expect(tester.getRect(find.byType(InAppWebView)), initialViewport);
+      expect(
+        find.byKey(const ValueKey('cancel-browser-opening')),
+        findsOneWidget,
+      );
+      final noticeBackground = find.byKey(
+        const ValueKey('browser-notice-background'),
+      );
+      void expectTranslucentNotice() {
+        final decoration =
+            tester.widget<DecoratedBox>(noticeBackground).decoration
+                as BoxDecoration;
+        expect(decoration.color!.a, allOf(greaterThan(0), lessThan(1)));
+      }
+
+      expectTranslucentNotice();
+      openingGate.complete();
+      prepareGate = null;
       await waitFor(tester, () => selected != null, 'selected video handoff');
+      expect(noticeBackground, findsNothing);
+      expect(tester.getRect(find.byType(InAppWebView)), initialViewport);
       expect(selected!.uri.path, '/second.mp4');
       expect(find.text('Inline fixture playback'), findsOneWidget);
       expect(find.text('p4player'), findsOneWidget);
@@ -572,7 +684,8 @@ void main() {
       await tester.pump();
       expect(banner, findsOneWidget);
       expect(tester.getRect(webView), viewport);
-      expect(tester.getSize(banner).height, lessThanOrEqualTo(24));
+      expectTranslucentNotice();
+      expect(tester.getSize(noticeBackground).height, lessThanOrEqualTo(48));
       await tester.tap(find.byKey(const ValueKey('dismiss-browser-notice')));
       await tester.pump();
       expect(banner, findsNothing);

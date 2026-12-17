@@ -78,6 +78,11 @@ single player can expose several renditions.
    native player fails to stop in time, restore the site's controls without
    automatically starting it.
 
+The browser shows opening, handoff, and failure messages as compact,
+translucent overlays on both platforms. They do not resize the WebView;
+only the cancel or dismiss button intercepts input. The original page
+remains visible and can still be scrolled behind the notice.
+
 ## What to verify when changing this behavior
 
 - Distinguish missing candidate, wrong or missing anchor, no native first

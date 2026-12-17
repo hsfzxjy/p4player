@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:material_ui/material_ui.dart' as m;
 
 import 'browser_history.dart';
+import 'browser_notice.dart';
 import 'browser_page_memory.dart';
 import 'browser_video_bridge.dart';
 import 'media_url_dialog.dart';
@@ -763,134 +764,89 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   bool get showLoadNotice => failedAddress != null && !loadNoticeDismissed;
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: AppPalette.of(context).background,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!widget.fullscreen && handoffToken != null && inlineAnchor == null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    probeCount > 1
-                        ? 'Opening in p4player ($probeIndex/$probeCount)...'
-                        : 'Opening in p4player...',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    m.Icons.close,
-                    size: 14,
-                    semanticLabel: 'Cancel opening',
-                  ),
-                  onPressed: () => unawaited(dismissInline(resume: true)),
-                ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ready
-                  ? browserViewport()
-                  : Center(
-                      child: error == null
-                          ? MediaQuery.disableAnimationsOf(context)
-                                ? const Text('Opening browser…')
-                                : const ProgressRing()
-                          : const Text('Browser unavailable'),
-                    ),
-              if (!widget.fullscreen)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: IgnorePointer(
-                    child: ValueListenableBuilder<int>(
-                      valueListenable: _progress,
-                      builder: (context, value, _) {
-                        if (value >= 100) return const SizedBox.shrink();
-                        return KeyedSubtree(
-                          key: const ValueKey('browser-load-progress'),
-                          child: MediaQuery.disableAnimationsOf(context)
-                              ? FractionallySizedBox(
-                                  alignment: Alignment.centerLeft,
-                                  widthFactor: value.clamp(0, 100) / 100,
-                                  child: SizedBox(
-                                    height: 2,
-                                    child: ColoredBox(
-                                      color: AppPalette.of(context).accent,
-                                    ),
-                                  ),
-                                )
-                              : ProgressBar(value: value.toDouble()),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              if (!widget.fullscreen && (showLoadNotice || error != null))
-                Positioned(
-                  top: 8,
-                  left: 8,
-                  right: 8,
-                  child: Row(
-                    key: const ValueKey('browser-notice'),
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Flexible(
-                        child: IgnorePointer(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              showLoadNotice ? _pageLoadError : error!,
-                              style: TextStyle(
-                                color: AppPalette.of(context).error,
+  Widget build(BuildContext context) {
+    final openingVideo = handoffToken != null && inlineAnchor == null;
+    final openingBrowser =
+        !ready && error == null && MediaQuery.disableAnimationsOf(context);
+    final noticeError = showLoadNotice ? _pageLoadError : error;
+    return ColoredBox(
+      color: AppPalette.of(context).background,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (ready)
+            browserViewport()
+          else if (error == null && !openingBrowser)
+            const Center(child: ProgressRing()),
+          if (!widget.fullscreen)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _progress,
+                  builder: (context, value, _) {
+                    if (value >= 100) return const SizedBox.shrink();
+                    return KeyedSubtree(
+                      key: const ValueKey('browser-load-progress'),
+                      child: MediaQuery.disableAnimationsOf(context)
+                          ? FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: value.clamp(0, 100) / 100,
+                              child: SizedBox(
+                                height: 2,
+                                child: ColoredBox(
+                                  color: AppPalette.of(context).accent,
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (ready) ...[
-                        const SizedBox(width: 4),
-                        SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: IconButton(
-                            key: const ValueKey('dismiss-browser-notice'),
-                            style: const ButtonStyle(
-                              padding: WidgetStatePropertyAll(EdgeInsets.zero),
-                            ),
-                            icon: Icon(
-                              m.Icons.close,
-                              size: 12,
-                              color: AppPalette.of(context).error,
-                              semanticLabel: 'Dismiss notice',
-                            ),
-                            onPressed: () => setState(() {
+                            )
+                          : ProgressBar(value: value.toDouble()),
+                    );
+                  },
+                ),
+              ),
+            ),
+          if (!widget.fullscreen &&
+              (noticeError != null || openingVideo || openingBrowser))
+            Positioned(
+              top: 8,
+              left: 8,
+              right: 8,
+              child: BrowserNotice(
+                key: const ValueKey('browser-notice'),
+                message:
+                    noticeError ??
+                    (openingVideo
+                        ? probeCount > 1
+                              ? 'Opening in p4player ($probeIndex/$probeCount)...'
+                              : 'Opening in p4player...'
+                        : 'Opening browser...'),
+                isError: noticeError != null,
+                actionLabel: noticeError != null
+                    ? 'Dismiss notice'
+                    : openingVideo
+                    ? 'Cancel opening'
+                    : null,
+                onAction: noticeError != null
+                    ? ready
+                          ? () => setState(() {
                               if (showLoadNotice) {
                                 loadNoticeDismissed = true;
                               } else {
                                 error = null;
                               }
-                            }),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
+                            })
+                          : null
+                    : openingVideo
+                    ? () => unawaited(dismissInline(resume: true))
+                    : null,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class BrowserHistoryDialog extends StatefulWidget {
