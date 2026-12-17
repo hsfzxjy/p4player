@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'android_fullscreen_orientation.dart';
 import 'app_settings.dart';
 import 'browser_playback_probe.dart';
+import 'browser_segmented_dash.dart';
 import 'browser_video_bridge.dart' show browserMediaReferer;
 import 'controls.dart';
 import 'favorites.dart';
@@ -62,6 +63,7 @@ class PagePlayback extends StatefulWidget {
 class PagePlaybackState extends State<PagePlayback> {
   Player? _player;
   VideoController? _video;
+  File? _projectedManifest;
   final _focus = FocusNode();
   final _orientation = AndroidFullscreenOrientation();
   StreamSubscription<String>? _errors;
@@ -130,6 +132,8 @@ class PagePlaybackState extends State<PagePlayback> {
 
   Future<void> _release() async {
     final oldPlayer = _player;
+    final manifest = _projectedManifest;
+    _projectedManifest = null;
     final errors = _errors;
     final params = _videoParams;
     _player = null;
@@ -138,7 +142,11 @@ class PagePlaybackState extends State<PagePlayback> {
     _videoParams = null;
     await errors?.cancel();
     await params?.cancel();
-    await oldPlayer?.dispose();
+    try {
+      await oldPlayer?.dispose();
+    } finally {
+      if (manifest != null) await BrowserSegmentedDash.remove(manifest);
+    }
   }
 
   Player _allocate({bool webCompatibility = false}) {
@@ -257,9 +265,40 @@ class PagePlaybackState extends State<PagePlayback> {
         );
         if (!current()) return false;
       }
+      if (handoff && player.platform is NativePlayer) {
+        final native = player.platform as NativePlayer;
+        if (media.format == 'fmp4') {
+          // Prefer the optional footer index; if absent, start with the first
+          // fragment instead of scanning the file before producing a frame.
+          await native.setProperty(
+            'demuxer-lavf-o',
+            'use_mfra_for=pts,fflags=+ignidx',
+          );
+        }
+        if (!current()) return false;
+      }
+      var nativeSource = handoff
+          ? media.dashTracks?.mpvSource ?? media.hlsVariant?.toString() ?? value
+          : value;
+      if (media.projectedDash case final projection? when handoff) {
+        File? manifest;
+        try {
+          manifest = await projection.write();
+        } on FileSystemException {
+          // A normal manifest can still be passed directly to the decoder.
+        }
+        if (!current()) {
+          if (manifest != null) await BrowserSegmentedDash.remove(manifest);
+          return false;
+        }
+        if (manifest != null) {
+          _projectedManifest = manifest;
+          nativeSource = manifest.uri.toString();
+        }
+      }
       await player.open(
         Media(
-          (handoff ? media.dashTracks?.mpvSource : null) ?? value,
+          nativeSource,
           start: start > Duration.zero ? start : null,
           httpHeaders: referer == null
               ? null
@@ -376,8 +415,13 @@ class PagePlaybackState extends State<PagePlayback> {
       // queue that may still be trying to open an unresponsive stream.
       unawaited(_release().catchError((Object _) {}));
     } else {
+      final manifest = _projectedManifest;
       try {
         await player?.stop().timeout(const Duration(seconds: 2));
+        if (manifest != null && identical(_projectedManifest, manifest)) {
+          _projectedManifest = null;
+          await BrowserSegmentedDash.remove(manifest);
+        }
       } on TimeoutException {
         if (identical(_player, player)) {
           unawaited(_release().catchError((Object _) {}));

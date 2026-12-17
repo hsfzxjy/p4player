@@ -29,9 +29,11 @@ the browser player can be safely stopped.
 | Video inserted by JavaScript or put inside an open Shadow DOM | Observe relevant DOM changes and media events. Discover existing and newly attached open roots, including non-composed media events inside them. Ignore empty placeholders when they would compete with a sourced video in the same shadow root. | Treat the actual media element as the anchor. Closed roots are not entered. |
 | Embedded iframe | The script in the frame reports candidates to its parent. The parent associates them with the sending iframe and checks the reported document origin. Manual activation carries a path to the targeted video through nested frames. | Use the relevant surface in the embedding page; require participating frames to confirm that their media was stopped. A frame that cannot cooperate may still play normally in the WebView. |
 | Inline player configuration | Inspect bounded inline script text for recognizable media URLs and `sources` arrays. Normalize common escaped forms, skip apparent next/previous links, and group likely renditions. Do not execute configuration text to extract a URL. | Use explicit defaults or related alternatives when the group is tied to the target. Avoid automatically taking an unmatched source if it may be a preroll; the element-level button can target an unambiguous configured group. |
-| HLS or ordinary DASH | Observe browser resource timing. Recognize playlists by extension or a media MIME type. Observed DASH Fetch/XHR candidates are probed before being offered, even when the response already identifies itself as DASH. Associate them with a matching active source or an unambiguous player; leave ambiguous candidates unbound rather than guessing. | Pass the manifest to the native engine; it streams rather than downloading the entire video first. A validated manifest with no supported track pair still goes to the ordinary DASH engine. A manifest and an individual audio/video chunk are not interchangeable. |
-| Blob-backed video with an observed DASH manifest | A blob URL belongs to the WebView and is not a native source. When exactly one eligible unprotected blob-backed video exists, probe up to eight observed DASH or generic XML Fetch/XHR candidates for the current route, one at a time, prioritizing those already identified as DASH. When a WebView omits Resource Timing MIME types, observe public response headers on page Fetch/XHR without reading or replacing the page's response. Use the browser's normal CORS policy without credentials, with a 3.5-second request deadline and a 256 KiB read limit. Accept a well-formed `MPD` without a DOCTYPE or DASH `ContentProtection`; reject unrelated XML and stale results. | Associate the verified manifest with the actual video. If no independent source can be identified, leave the website player in control. |
-| Static, single-period DASH with separate MP4 or WebM tracks | In a verified manifest, recognize single-file `SegmentBase` representations with byte indexes and supported container/codec pairs. For example, AVC/AAC in MP4 and VP9 or AV1 with Opus in WebM can qualify. Prefer AVC and AAC when available without choosing a higher video resolution just for compatibility. The narrow pairing path requires independently addressable, same-origin HTTPS video and audio URLs relative to the manifest, with no credentials in the URLs. Prefer a video rendition up to 720p when available. | Open the pair as parallel tracks in mpv using a length-delimited EDL. Keep the manifest URL as the candidate identity. This is not a general DASH rewriter: live, template/list-based, or otherwise unmatched manifests follow normal manifest playback. |
+| Blob-backed video with observed HLS or DASH | Classify page Fetch/XHR responses by URL or browser-visible MIME, including extensionless playlists and `audio/mpegurl`. A unique eligible blob-backed video is required. Probe recognized manifests before generic XML, using normal CORS without credentials, a 3.5-second deadline, and a 256 KiB read limit. Verify HLS structure or a well-formed `MPD`; reject explicit HLS key declarations, DASH `ContentProtection`, unrelated XML, and stale results. A verified HLS master suppresses its observed rendition and alternate-audio URLs. | Stream the verified playlist instead of exposing its individual segment URLs. A validated MPD uses ordinary DASH playback unless the faster paths below apply. If no independent source can be verified, leave the site alone. |
+| Verified HLS master with self-contained variants | Read a supported media playlist from a moderate, same-origin HTTPS rendition when its CODECS declare both video and audio and no external tracks are referenced. Otherwise keep the original master. | Retain the master as the on-page identity. A verified self-contained rendition avoids the native demuxer probing every bitrate before showing a frame. External audio, subtitle, and caption groups are not stripped. |
+| Blob-backed video fed by a standalone fragmented MP4 | Observe a successful `video/mp4` Fetch/XHR response, then request at most the first 64 KiB with `Range` and no credentials. Require the server's `206` and readable `Content-Range`, file type and movie metadata before nonempty media data, and no recognized protected sample entries. Reject initialization-only responses and isolated media fragments. A candidate expires if its original blob is replaced. | Open the independently readable file through the normal native streaming path. For fragmented MP4, prefer its optional footer index or read fragments progressively rather than scanning the entire file first. This does not reassemble arbitrary MSE buffers, export browser blobs, or fall back to downloading a full file when the server does not support ranges. |
+| Static, single-period DASH with separate MP4 or WebM tracks | In a verified manifest, recognize single-file `SegmentBase` representations with byte indexes and supported container/codec pairs. For example, AVC/AAC in MP4 and VP9 or AV1 with Opus in WebM can qualify. Prefer AVC and AAC when available without choosing a higher video resolution just for compatibility. The narrow pairing path requires independently addressable, same-origin HTTPS video and audio URLs relative to the manifest, with no credentials in the URLs. Prefer a video rendition up to 720p when available. | Open the pair as parallel tracks in mpv using a length-delimited EDL. Keep the manifest URL as the candidate identity. This file-pair path does not rewrite a DASH manifest. |
+| Static, single-period DASH with fixed-duration numbered segments | Validate a narrow MP4 `SegmentTemplate` profile. Pick a moderate video and, when present, one audio representation. Preserve segment duration, timescale, start number, and total duration; only same-origin HTTPS init and media paths qualify. Do not project incompatible periods, multiple adaptation sets of the same type, timelines, signed segment URLs, or external media origins. | Write a short temporary MPD containing only the selected A/V tracks, not media bytes. The demuxer no longer opens every rendition before playback; the original address remains the source identity, and segment seeking stays available. Other manifests use the regular DASH path. |
 | DRM, browser-only media, or a session-bound stream | Treat browser encrypted-media signals (`encrypted` or `mediaKeys`), scoped DRM configuration, and protected DASH manifests as protection signals. A network or decode failure alone is not evidence of DRM. Not all protected sources can be detected beforehand. | Do not take over detected protected media. Show a non-interactive **DRM** badge where a protected player is identified. Do not forward browser cookies or credentials, export browser-only blobs, disable certificate checks, or attempt to bypass the protection. The original player remains the supported path in these cases. |
 
 Discovery is scoped to the current route, including same-document navigation.
@@ -100,9 +102,27 @@ remains visible and can still be scrolled behind the notice.
   live stream is decodable.
 - Run `flutter test` for bridge and other unit tests and use
   [`integration_test/embedded_browser_test.dart`](../integration_test/embedded_browser_test.dart)
-  on the relevant platform. Use synthetic fixtures in Git; keep live test
-  URLs, captures, logs, and other temporary investigation material out of
-  Git.
+  on the relevant platform. Use synthetic fixtures for normal tests. Only
+  explicitly approved, publisher-authorized public URLs belong in opt-in
+  tests. Keep private URLs, captures, and diagnostic logs out of Git.
+
+### Opt-in public-site regression
+
+Run the [publisher-hosted test suite](../integration_test/public_web_video_test.dart)
+separately from ordinary tests. It exercises real WebView discovery and native
+playback on official MDN, hls.js/Mux, and DASH-IF demos, without vendoring media.
+The test cases record the exact, approved URLs and expected media identity:
+
+```sh
+flutter test integration_test/public_web_video_test.dart -d windows --dart-define=P4PLAYER_PUBLIC_WEB_TESTS=true
+```
+
+The packaged Chrome version of [FetchV](https://fetchv.net/) was reviewed
+statically for this change. Its browser-extension response events and
+response-header classification are separate from recording via MSE hooks and
+MediaRecorder. P4player borrows the signal, not the extension code, request
+privileges, or recorder. Browser credentials, protected buffers, and videos
+that are only playable in the website remain outside native takeover.
 
 ### Android emulator rendering
 
@@ -133,7 +153,12 @@ frames, not merely progress or the replacement player's controls. See the
   and [`browser_video_buttons_script.dart`](../lib/browser_video_buttons_script.dart):
   discovery, frame messages, anchors, and per-video buttons.
 - [`browser_manifest_probe_script.dart`](../lib/browser_manifest_probe_script.dart):
-  bounded XML probing and single-file DASH track selection.
+  bounded HLS/DASH probing and single-file DASH track selection.
+- [rowser_mp4_probe_script.dart](../lib/browser_mp4_probe_script.dart):
+  bounded MP4 prefix verification for manifest-free MSE playback.
+- [`browser_dash_projection_script.dart`](../lib/browser_dash_projection_script.dart)
+  and [`browser_segmented_dash.dart`](../lib/browser_segmented_dash.dart):
+  narrow DASH rendition selection, native validation, and temporary manifest.
 - [`embedded_browser.dart`](../lib/embedded_browser.dart) and
   [`browser_media_takeover_script.dart`](../lib/browser_media_takeover_script.dart):
   attempt selection, playback lock, inline placement, and restoration.

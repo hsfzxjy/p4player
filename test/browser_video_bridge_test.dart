@@ -105,6 +105,79 @@ void main() {
     }
   });
 
+  test(
+    'validated playlist hints do not change the browser source identity',
+    () {
+      final page = Uri.parse('https://player.example/watch');
+      const master = 'https://cdn.example/master';
+      const child = 'https://cdn.example/medium.m3u8';
+      WebVideo decode(Map<String, Object?> item) => BrowserVideoMessage.decode([
+        {
+          'kind': 'report',
+          'items': [item],
+        },
+      ], page)!.videos.single;
+
+      final hls = decode({'url': master, 'format': 'hls', 'hlsVariant': child});
+      expect(hls.uri.toString(), master);
+      expect(hls.hlsVariant.toString(), child);
+      expect(
+        decode({
+          'url': master,
+          'format': 'hls',
+          'hlsVariant': 'https://elsewhere.example/medium.m3u8',
+        }).hlsVariant,
+        isNull,
+      );
+
+      final track = <String, Object>{
+        'mime': 'video/mp4',
+        'codec': 'avc1.64001f',
+        'width': 1280,
+        'height': 720,
+        'bandwidth': 1500000,
+        'media': r'https://cdn.example/v-$Number%05d$.m4v',
+        'init': 'https://cdn.example/v-init.m4v',
+        'timescale': 30,
+        'duration': 120,
+        'first': 1,
+      };
+      WebVideo dash(Map<String, Object> video) => decode({
+        'url': master,
+        'projectedDash': {'duration': 'PT60S', 'video': video},
+      });
+      final result = dash(track);
+      expect(result.uri.toString(), master);
+      expect(result.projectedDash!.manifest, contains(track['media']));
+      expect(
+        result.projectedDash!.manifest,
+        contains('mediaPresentationDuration="PT60S"'),
+      );
+      for (final invalid in [
+        r'https://elsewhere.example/v-$Number$.m4v',
+        r'https://user@cdn.example/v-$Number$.m4v',
+        r'https://cdn.example/v-$Number$.m4v?token=x',
+        r'file:///tmp/v-$Number$.m4v',
+      ]) {
+        expect(dash({...track, 'media': invalid}).projectedDash, isNull);
+      }
+      expect(
+        decode({
+          'url': 'https://cdn1.example/manifest',
+          'projectedDash': {
+            'duration': 'PT60S',
+            'video': {
+              ...track,
+              'init': 'https://cdn1.example/init.m4v',
+              'media': r'https://cdn$Number$.example/video.m4v',
+            },
+          },
+        }).projectedDash,
+        isNull,
+      );
+    },
+  );
+
   test('identical WebView layout reports compare equal', () {
     final layout = {
       'x': 10,

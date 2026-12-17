@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:html/parser.dart' as html;
 
+import 'browser_segmented_dash.dart';
+
 const _mediaExtensions = {
   'm3u8',
   'mpd',
@@ -80,12 +82,15 @@ class WebVideo {
     this.renditionGroup,
     this.userAgent,
     this.dashTracks,
+    this.hlsVariant,
+    this.projectedDash,
   });
 
   final Uri uri;
-  final Uri? page, document;
+  final Uri? page, document, hlsVariant;
   final String? title, userAgent;
   final BrowserDashTracks? dashTracks;
+  final BrowserSegmentedDash? projectedDash;
   final String? format, anchor, renditionGroup;
 
   String get label {

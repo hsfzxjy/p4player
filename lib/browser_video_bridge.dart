@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'browser_dash_projection_script.dart';
 import 'browser_manifest_probe_script.dart';
+import 'browser_segmented_dash.dart';
+import 'browser_mp4_probe_script.dart';
 import 'browser_history.dart';
 import 'browser_video_buttons_script.dart';
 import 'browser_media_takeover_script.dart';
@@ -59,7 +62,9 @@ const browserVideoScript =
     configuredSources.length = 0;
     stopDiscoveryRetries();
     protectedScopes.clear();
-    xmlResources.clear();
+    probeResources.clear();
+    verifiedBlobs.clear();
+    hlsChildren.clear();
     activeVideo = null;
     activeUntil = 0;
     lastReport = '';
@@ -237,7 +242,15 @@ const browserVideoScript =
       const root = video.getRootNode();
       return root === document || hasMediaSource(video) || !sourcedRoots.has(root);
     }));
-    probeOpaqueManifest(videos);
+    for (const [url, item] of all) {
+      const stale = !observedSourceCurrent(url);
+      if (stale) verifiedBlobs.delete(url);
+      if ((stale && item.priority < 3) || hlsLeaf(item)) {
+        all.delete(url);
+        playlists.delete(url);
+      }
+    }
+    probeOpaqueMedia(videos);
     for (const video of videos) {
       for (const item of fromVideo(video)) direct.add(item.url);
     }
@@ -318,6 +331,7 @@ const browserVideoScript =
     }
     const matches = [...all.values()].filter((item) => {
       const owner = anchors.get(item.anchor);
+      if (!observedSourceCurrent(item.url) || hlsLeaf(item)) return false;
       return owner === video || (!owner && keys.has(renditionKey(item.url))) ||
         (item.priority >= 1 && within(owner, video) && mediaQuery(owner, 'video,iframe').filter(hasMediaSourceOrFrame).length === 1);
     });
@@ -403,7 +417,9 @@ const browserVideoScript =
 
 ''' +
     browserShadowMediaScript +
+    browserMp4ProbeScript +
     browserManifestProbeScript +
+    browserDashProjectionScript +
     browserMediaTakeoverScript +
     browserVideoButtonsScript +
     r'''  const bindMediaEvents = (root) => {
@@ -466,6 +482,9 @@ const browserVideoScript =
         ? item.renditionGroup + '-' + anchorFor(iframe).slice(6) : '';
       const entry = remember(item.url, item.title, '', true, iframe, 2, verifiedDocument, group);
       if (entry && item.dashTracks) entry.dashTracks = item.dashTracks;
+      if (entry && item.projectedDash) entry.projectedDash = item.projectedDash;
+      if (entry && ['hls', 'fmp4'].includes(item.format)) entry.format = item.format;
+      if (entry && item.hlsVariant) entry.hlsVariant = item.hlsVariant;
       return entry;
     }).filter(Boolean);
     schedule();
@@ -545,12 +564,13 @@ const browserVideoScript =
       const bySource = new Map();
       for (const entry of list.getEntries()) {
         if (entry.startTime < routeBegan) continue;
-        if (rememberXmlResource(entry)) found = true;
         const type = entry.contentType || '';
-        // Requests for DASH manifests must finish the browser-side probe
-        // before they can be offered as a raw URL or a verified file pair.
-        if (['fetch', 'xmlhttprequest'].includes(entry.initiatorType) &&
-            dashManifestResource(entry.name, type)) continue;
+        const kind = resourceKind(entry.name, type);
+        if (kind && fetchRequest(entry.initiatorType)) {
+          if (rememberProbeResource(entry, kind)) found = true;
+          // Page Fetch/XHR responses are not necessarily standalone media.
+          continue;
+        }
         if (entry.initiatorType !== 'video' && !/mpegurl|dash\+xml/i.test(type) &&
             !/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(entry.name)) continue;
         const uri = urlFor(entry.name);
@@ -682,13 +702,34 @@ class BrowserVideoMessage {
       final title = item['title'];
       final anchor = item['anchor'];
       final group = item['renditionGroup'];
+      final format = const {'hls', 'fmp4'}.contains(item['format'])
+          ? item['format'] as String
+          : null;
+      final rawVariant = item['hlsVariant'];
+      final variant =
+          format == 'hls' && rawVariant is String && rawVariant.length <= 8192
+          ? browserAddress(rawVariant)
+          : null;
       found.putIfAbsent(
         uri,
         () => WebVideo(
           uri,
           page: page,
           userAgent: userAgent,
+          format: format,
+          hlsVariant:
+              variant != null &&
+                  variant.scheme == 'https' &&
+                  variant.origin == uri.origin &&
+                  !variant.hasFragment &&
+                  variant != uri
+              ? variant
+              : null,
           dashTracks: BrowserDashTracks.decode(item['dashTracks'], uri),
+          projectedDash: BrowserSegmentedDash.decode(
+            item['projectedDash'],
+            uri,
+          ),
           renditionGroup: group is String && _group.hasMatch(group)
               ? group
               : null,

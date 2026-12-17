@@ -164,6 +164,71 @@ void main() {
               }
             }, 120);
           </script></body></html>''');
+        } else if (path == '/opaque-hls' || path == '/opaque-mp4') {
+          final urls = path == '/opaque-hls'
+              ? ['/variant', '/master', '/not-a-playlist', '/protected-hls']
+              : ['/init-only', '/fragment-only', '/secure-file', '/whole-file'];
+          response.write('''
+            <!doctype html><title>Opaque video fixture</title>
+            <video style="width: 300px; height: 150px"></video>
+            <script>
+              const video = document.querySelector('video');
+              video.src = URL.createObjectURL(new MediaSource());
+              Promise.all(${jsonEncode(urls)}.map(url => fetch(url).then(r => r.arrayBuffer())))
+                .catch(() => {});
+            </script>
+          ''');
+        } else if ([
+          '/master',
+          '/variant',
+          '/not-a-playlist',
+          '/protected-hls',
+        ].contains(path)) {
+          response.headers.contentType = ContentType('audio', 'mpegurl');
+          response.write(switch (path) {
+            '/master' =>
+              '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000\n/variant\n',
+            '/variant' =>
+              '#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\n/chunk\n',
+            '/protected-hls' => '#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI="/key"\n#EXTINF:5,\n/chunk\n',
+            _ => 'Not a manifest',
+          });
+        } else if ([
+          '/init-only',
+          '/fragment-only',
+          '/secure-file',
+          '/whole-file',
+        ].contains(path)) {
+          List<int> box(String tag, List<int> data) => [
+            0,
+            0,
+            0,
+            data.length + 8,
+            ...ascii.encode(tag),
+            ...data,
+          ];
+          final ftyp = box('ftyp', ascii.encode('isom'));
+          final moov = box(
+            'moov',
+            path == '/secure-file' ? box('pssh', [1]) : [1],
+          );
+          final moof = box('moof', [1]);
+          final mdat = box('mdat', [1, 2, 3]);
+          final bytes = switch (path) {
+            '/init-only' => [...ftyp, ...moov],
+            '/fragment-only' => [...moof, ...mdat],
+            _ => [...ftyp, ...moov, ...moof, ...mdat],
+          };
+          response.headers.contentType = ContentType('video', 'mp4');
+          if (request.headers.value(HttpHeaders.rangeHeader) ==
+              'bytes=0-65535') {
+            response.statusCode = HttpStatus.partialContent;
+            response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes 0-${bytes.length - 1}/${bytes.length}',
+            );
+          }
+          response.add(bytes);
         } else if (path == '/shadow-media') {
           response.write(r'''
           <!doctype html><title>Open shadow media fixture</title>
@@ -784,6 +849,49 @@ void main() {
       );
       expect(find.text('Inline fixture playback'), findsOneWidget);
       await browser.dismissInline();
+
+      await go('/opaque-hls');
+      await waitFor(
+        tester,
+        () =>
+            browser.discovered.values.any(
+              (video) => video.uri.path == '/master',
+            ) &&
+            [
+              '/not-a-playlist',
+              '/protected-hls',
+            ].every((url) => (counts[url] ?? 0) >= 2),
+        'extensionless HLS master and bounded playlist validation',
+      );
+      expect(browser.discovered.keys.map((uri) => uri.path), ['/master']);
+      expect(browser.discovered.values.single.anchor, isNotNull);
+
+      await go('/opaque-mp4');
+      await waitFor(
+        tester,
+        () =>
+            browser.discovered.values.any(
+              (video) => video.uri.path == '/whole-file',
+            ) &&
+            [
+              '/init-only',
+              '/fragment-only',
+              '/secure-file',
+            ].every((url) => (counts[url] ?? 0) >= 2),
+        'standalone fragmented MP4, not initialization, segment, or encrypted file',
+      );
+      expect(browser.discovered.keys.map((uri) => uri.path), ['/whole-file']);
+      expect(browser.discovered.values.single.anchor, isNotNull);
+      await browser.controller!.evaluateJavascript(
+        source: '''
+        document.querySelector('video').src = URL.createObjectURL(new MediaSource());
+      ''',
+      );
+      await waitFor(
+        tester,
+        () => browser.discovered.isEmpty,
+        'verified source expires when the original blob changes in place',
+      );
 
       await browser.controller?.stopLoading();
       await browser.controller?.loadUrl(

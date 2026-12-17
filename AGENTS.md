@@ -72,7 +72,7 @@ player and page patterns.
 
 ## Engineering
 
-- Keep [the web video takeover reference](docs/web-video-takeover.md) current. Update it in the same change whenever video discovery, source selection, playback handoff, restoration, or unsupported cases change. Record the scenario, mechanism, limitations, and verification without committing live test URLs, credentials, or diagnostic logs.
+- Keep [the web video takeover reference](docs/web-video-takeover.md) current. Update it in the same change whenever video discovery, source selection, playback handoff, restoration, or unsupported cases change. Record the scenario, mechanism, limitations, and verification without committing private test URLs, credentials, or diagnostic logs. Only explicitly approved, publisher-authorized public URLs may be tracked in opt-in regression tests.
 
 - Proactively record progress and design ideas under `_private/`, such that other agents can safely recover from agent interruption.
 - Design ideas made by agents must be documented with easy-to-understand English for a human to review.
