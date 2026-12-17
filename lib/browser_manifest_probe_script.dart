@@ -3,11 +3,12 @@ const browserManifestProbeScript = r'''
   const xmlResources = new Map();
   let manifestProbeRunning = false;
   const rememberXmlResource = (entry) => {
-    if (!/^(?:text|application)\/xml(?:;|$)/i.test(entry.contentType || '') ||
+    if (!/^(?:(?:text|application)\/xml|application\/dash\+xml)(?:;|$)/i.test(entry.contentType || '') ||
         !['fetch', 'xmlhttprequest'].includes(entry.initiatorType) ||
         (entry.responseStatus && entry.responseStatus !== 200)) return;
     const uri = urlFor(entry.name);
-    if (!uri || xmlResources.has(uri.href) || xmlResources.size >= 8) return false;
+    if (!uri || (/dash\+xml/i.test(entry.contentType) && manifest.test(uri.pathname)) ||
+        xmlResources.has(uri.href) || xmlResources.size >= 8) return false;
     xmlResources.set(uri.href, false);
     return true;
   };
@@ -60,6 +61,45 @@ const browserManifestProbeScript = r'''
       ? moderate.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth)[0]
       : tracks.video.sort((a, b) => a.bandwidth - b.bandwidth)[0];
     return {video: video.url, audio: tracks.audio[0].url};
+  };
+
+  // Older WebViews omit Resource Timing's MIME type. Read only response
+  // headers that the page can already see; don't clone or consume its body.
+  const installManifestResponseObserver = () => {
+    const timing = window.PerformanceResourceTiming?.prototype;
+    if (timing && 'contentType' in timing) return;
+    const inspect = (name, contentType, responseStatus, initiatorType, start) => {
+      syncRoute();
+      if (start < routeBegan) return;
+      if (rememberXmlResource({name, contentType, responseStatus, initiatorType})) schedule();
+    };
+    const fetch = window.fetch;
+    window.fetch = function (...args) {
+      const start = performance.now();
+      const result = Reflect.apply(fetch, this, args);
+      result.then((r) => {
+        if (r.ok) inspect(r.url, r.headers.get('Content-Type'), r.status, 'fetch', start);
+      }).catch(() => {});
+      return result;
+    };
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (...args) {
+      const start = performance.now();
+      const done = () => {
+        try {
+          if (this.status === 200) {
+            inspect(this.responseURL, this.getResponseHeader('Content-Type'), this.status, 'xmlhttprequest', start);
+          }
+        } catch (_) {}
+      };
+      this.addEventListener('loadend', done, {once: true});
+      try {
+        return Reflect.apply(send, this, args);
+      } catch (error) {
+        this.removeEventListener('loadend', done);
+        throw error;
+      }
+    };
   };
 
   const publicDashManifest = async (url) => {

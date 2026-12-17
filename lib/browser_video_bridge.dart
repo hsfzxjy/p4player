@@ -536,6 +536,7 @@ const browserVideoScript =
   };
   new MutationObserver(observeMediaChanges).observe(document, mediaMutationOptions);
   installOpenMediaRoots();
+  installManifestResponseObserver();
 
   try {
     new PerformanceObserver((list) => {
