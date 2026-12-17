@@ -37,10 +37,9 @@ const _cases = <_PublicCase>[
   _PublicCase(
     'DASH-IF MSE segmented DASH manifest',
     'https://reference.dashif.org/dash.js/latest/samples/'
-        'dash-if-reference-player/index.html',
+        'dash-if-reference-player/index.html?autoLoad=true',
     {'bbb_30fps.mpd'},
     'dash.akamaized.net',
-    loadButton: '#btn-load',
   ),
   _PublicCase(
     'MDN SourceBuffer manifest-free fragmented MP4',
