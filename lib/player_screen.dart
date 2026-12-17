@@ -142,13 +142,22 @@ class PagePlaybackState extends State<PagePlayback> {
   }
 
   Player _allocate({bool webCompatibility = false}) {
+    // The Android emulator's guest EGL stack can reject mpv's GL context.
+    // Opt in only in emulator builds; physical-device playback stays unchanged.
+    const emulatorSurface = bool.fromEnvironment('P4PLAYER_EMULATOR_VIDEO');
+    final emulatorVideo = Platform.isAndroid && emulatorSurface;
     final player = _player = Player();
     _video = VideoController(
       player,
       configuration: VideoControllerConfiguration(
         // Web streams can switch profiles mid-stream. Prefer a stable CPU
         // decode path for handoffs while keeping the GPU texture renderer.
-        hwdec: webCompatibility ? 'no' : null,
+        vo: emulatorVideo ? 'mediacodec_embed' : null,
+        hwdec: emulatorVideo
+            ? 'mediacodec'
+            : webCompatibility
+            ? 'no'
+            : null,
       ),
     );
     // media_kit initializes each video controller in a post-frame callback.

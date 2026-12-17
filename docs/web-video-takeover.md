@@ -99,6 +99,28 @@ single player can expose several renditions.
   URLs, captures, logs, and other temporary investigation material out of
   Git.
 
+### Android emulator rendering
+
+If an Android emulator shows moving playback time but a black video surface,
+first try a known-good standalone video in the same emulator. An EGL context
+failure there is not evidence that WebView discovery or takeover is broken.
+Check `adb logcat` for `EGL_BAD_ATTRIBUTE`.
+
+To verify playback on an affected Android emulator, run an emulator-only build:
+
+```sh
+flutter run -d <emulator-id> --dart-define=P4PLAYER_EMULATOR_VIDEO=true
+```
+
+This uses `mediacodec_embed` with `mediacodec` so the decoder can output to the
+Android surface without mpv's failing EGL path. This test mode changes the
+video output path, not media discovery, the handoff lock, or restoration.
+Leave the flag off for phone builds. An Android 35 x86-64 emulator with the
+`swangle` graphics mode was verified to show moving video after a real inline
+handoff and to leave the original video paused and muted. Compare actual
+frames, not merely progress or the replacement player's controls. See the
+[upstream media_kit report](https://github.com/media-kit/media-kit/issues/1343).
+
 ### Source map
 
 - [`browser_video_bridge.dart`](../lib/browser_video_bridge.dart),
