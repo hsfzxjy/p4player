@@ -33,6 +33,8 @@ class PlaybackView extends StatefulWidget {
     required this.remoteSource,
     required this.opening,
     required this.full,
+    required this.locked,
+    this.onToggleLock,
     required this.error,
     required this.favorite,
     required this.onFullscreen,
@@ -45,7 +47,8 @@ class PlaybackView extends StatefulWidget {
   final FocusNode focusNode;
   final String title;
   final String? error, remoteSource;
-  final bool hasSource, opening, full, favorite, active;
+  final bool hasSource, opening, full, locked, favorite, active;
+  final Future<void> Function()? onToggleLock;
   final VoidCallback onFullscreen, onFavorite;
 
   @override
@@ -116,6 +119,24 @@ class _PlaybackViewState extends State<PlaybackView> {
       watchCache();
     }
     if (!widget.active) cancelControlsTimer();
+    if (widget.locked != oldWidget.locked) {
+      if (widget.locked) {
+        cancelControlsTimer();
+        stopHold();
+        hintTimer?.cancel();
+        instantTaps.clear();
+        hovering = false;
+        hint = null;
+        preview = null;
+        dragStart = null;
+        dragAxis = null;
+        touchSeek = null;
+        visible = false;
+      } else {
+        visible = true;
+        revealControls();
+      }
+    }
   }
 
   void watchCache() {
@@ -232,7 +253,7 @@ class _PlaybackViewState extends State<PlaybackView> {
   }
 
   void revealControls() {
-    if (!mounted || !widget.active) return;
+    if (!mounted || !widget.active || widget.locked) return;
     if (!visible) setState(() => visible = true);
     lastControlActivity = controlsClock.elapsed;
     if (player.state.playing && !hovering) {
@@ -321,7 +342,7 @@ class _PlaybackViewState extends State<PlaybackView> {
   }
 
   KeyEventResult keyboard(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (widget.locked || event is KeyUpEvent) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.escape && widget.full) {
       if (event is KeyDownEvent) widget.onFullscreen();
       return KeyEventResult.handled;
@@ -528,6 +549,40 @@ class _PlaybackViewState extends State<PlaybackView> {
     );
   }
 
+  Widget fullscreenLockButton(Future<void> Function() toggle) => SafeArea(
+    minimum: const EdgeInsets.symmetric(horizontal: 12),
+    child: Align(
+      alignment: Alignment.centerRight,
+      child: AppTooltip(
+        message: widget.locked ? 'Unlock fullscreen' : 'Lock fullscreen',
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Color(0x99000000),
+            shape: BoxShape.circle,
+          ),
+          child: SizedBox.square(
+            dimension: 48,
+            child: IconButton(
+              key: const ValueKey('fullscreen-lock'),
+              icon: Icon(
+                widget.locked ? m.Icons.lock : m.Icons.lock_open,
+                size: 22,
+                color: Colors.white,
+              ),
+              onPressed: () async {
+                try {
+                  await toggle();
+                } catch (_) {
+                  notify('Unable to change fullscreen lock.');
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget overlay(double width) {
     final state = player.state;
     return Align(
@@ -631,7 +686,7 @@ class _PlaybackViewState extends State<PlaybackView> {
                         controller: widget.controller,
                         controls: NoVideoControls,
                       ),
-                      inputSurface(size),
+                      if (!widget.locked) inputSurface(size),
                       if (widget.error == null &&
                           (widget.opening || player.state.buffering))
                         Center(
@@ -695,7 +750,10 @@ class _PlaybackViewState extends State<PlaybackView> {
                             style: const TextStyle(color: Color(0xffffaaa7)),
                           ),
                         ),
-                      overlay(size.width),
+                      if (!widget.locked) overlay(size.width),
+                      if (visible || widget.locked)
+                        if (widget.onToggleLock case final toggle?)
+                          fullscreenLockButton(toggle),
                     ],
                   ),
                 ),

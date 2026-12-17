@@ -7,6 +7,14 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var orientationBeforeFullscreen: Int? = null
+    private var fullscreenOrientation: Int? = null
+    private var fullscreenRotationLocked = false
+
+    private fun rememberOrientation() {
+        if (orientationBeforeFullscreen == null) {
+            orientationBeforeFullscreen = requestedOrientation
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -24,15 +32,31 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                     }
-                    if (orientationBeforeFullscreen == null) {
-                        orientationBeforeFullscreen = requestedOrientation
+                    rememberOrientation()
+                    fullscreenOrientation = orientation
+                    if (!fullscreenRotationLocked) requestedOrientation = orientation
+                    result.success(null)
+                }
+                "setRotationLocked" -> {
+                    val locked = call.arguments as? Boolean
+                    if (locked == null) {
+                        result.error("invalid_lock", "Expected a Boolean lock state", null)
+                        return@setMethodCallHandler
                     }
-                    requestedOrientation = orientation
+                    rememberOrientation()
+                    fullscreenRotationLocked = locked
+                    requestedOrientation = if (locked) {
+                        ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                    } else {
+                        fullscreenOrientation ?: checkNotNull(orientationBeforeFullscreen)
+                    }
                     result.success(null)
                 }
                 "restoreOrientation" -> {
                     orientationBeforeFullscreen?.let { requestedOrientation = it }
                     orientationBeforeFullscreen = null
+                    fullscreenOrientation = null
+                    fullscreenRotationLocked = false
                     result.success(null)
                 }
                 else -> result.notImplemented()

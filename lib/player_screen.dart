@@ -74,6 +74,7 @@ class PagePlaybackState extends State<PagePlayback> {
   Uri? _sourcePage;
   var _title = '';
   var _opening = false, _full = false, _changingFullscreen = false;
+  bool _fullscreenLocked = false, _changingFullscreenLock = false;
   var _playingOperation = 0;
 
   @override
@@ -439,6 +440,25 @@ class PagePlaybackState extends State<PagePlayback> {
     }
   }
 
+  Future<void> _toggleFullscreenLock() async {
+    if (!_full ||
+        !widget.active ||
+        _changingFullscreen ||
+        _changingFullscreenLock) {
+      return;
+    }
+    _changingFullscreenLock = true;
+    try {
+      final locked = !_fullscreenLocked;
+      await _orientation.setRotationLocked(locked);
+      if (mounted && _full && !_changingFullscreen) {
+        setState(() => _fullscreenLocked = locked);
+      }
+    } finally {
+      _changingFullscreenLock = false;
+    }
+  }
+
   Future<void> toggleFullscreen() async {
     if (_changingFullscreen || !widget.active) return;
     _changingFullscreen = true;
@@ -455,7 +475,10 @@ class PagePlaybackState extends State<PagePlayback> {
         );
       }
       if (!mounted) return;
-      setState(() => _full = entering);
+      setState(() {
+        _full = entering;
+        _fullscreenLocked = false;
+      });
       widget.onFullscreen(entering);
       _focus.requestFocus();
       if (Platform.isAndroid) {
@@ -493,6 +516,8 @@ class PagePlaybackState extends State<PagePlayback> {
       remoteSource: _source != null && isMediaUrl(_source!) ? _source : null,
       opening: _opening,
       full: _full,
+      locked: _fullscreenLocked,
+      onToggleLock: Platform.isAndroid && _full ? _toggleFullscreenLock : null,
       error: _error,
       favorite: widget.favorites.contains(_source),
       onFullscreen: toggleFullscreen,

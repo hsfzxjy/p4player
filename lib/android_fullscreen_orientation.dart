@@ -41,6 +41,9 @@ class AndroidFullscreenOrientation {
     }
   }
 
+  Future<void> setRotationLocked(bool locked) =>
+      _channel.invokeMethod<void>('setRotationLocked', locked);
+
   Future<void> restore() async {
     active = false;
     _applied = null;
