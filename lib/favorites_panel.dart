@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_ui/material_ui.dart' as m;
 
 import 'player_chrome.dart';
+import 'app_theme.dart';
 
 class FavoritesPanel extends StatelessWidget {
   const FavoritesPanel({
@@ -18,7 +19,7 @@ class FavoritesPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ColoredBox(
-    color: surface,
+    color: AppPalette.of(context).surface,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -30,11 +31,11 @@ class FavoritesPanel extends StatelessWidget {
           ),
         ),
         if (items.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 18),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
             child: Text(
               'Star a video to keep it here.',
-              style: TextStyle(color: muted),
+              style: TextStyle(color: AppPalette.of(context).muted),
             ),
           ),
         Expanded(

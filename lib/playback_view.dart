@@ -11,18 +11,24 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
 import 'controls.dart';
+import 'instant_tap_pair.dart';
 import 'playback_bar.dart';
+import 'playback_cache.dart';
 import 'player_chrome.dart';
+import 'app_theme.dart';
+import 'app_motion.dart';
 
 class PlaybackView extends StatefulWidget {
   const PlaybackView({
     super.key,
     required this.player,
+    this.active = true,
     required this.controller,
     required this.settings,
     required this.focusNode,
     required this.title,
     required this.hasSource,
+    required this.remoteSource,
     required this.opening,
     required this.full,
     required this.error,
@@ -36,8 +42,8 @@ class PlaybackView extends StatefulWidget {
   final ControlSettings settings;
   final FocusNode focusNode;
   final String title;
-  final String? error;
-  final bool hasSource, opening, full, favorite;
+  final String? error, remoteSource;
+  final bool hasSource, opening, full, favorite, active;
   final VoidCallback onFullscreen, onFavorite;
 
   @override
@@ -46,7 +52,9 @@ class PlaybackView extends StatefulWidget {
 
 class _PlaybackViewState extends State<PlaybackView> {
   final subscriptions = <StreamSubscription<dynamic>>[];
-  Timer? hintTimer, controlsTimer;
+  Timer? hintTimer, controlsTimer, cacheTimer;
+  PlaybackCache cache = const PlaybackCache();
+  bool readingCache = false;
   String? hint;
   Duration? preview;
   bool visible = true, hovering = false;
@@ -58,6 +66,8 @@ class _PlaybackViewState extends State<PlaybackView> {
   Offset drag = Offset.zero;
   Axis? dragAxis;
   PlayerAction doubleTap = PlayerAction.forward;
+  final instantTaps = InstantTapPair();
+  bool visibleBeforeTap = true;
 
   Player get player => widget.player;
   ControlSettings get settings => widget.settings;
@@ -76,11 +86,69 @@ class _PlaybackViewState extends State<PlaybackView> {
       player.stream.rate.listen((_) => refresh()),
       player.stream.buffering.listen((_) => refresh()),
     ]);
+    watchCache();
     if (Platform.isAndroid) unawaited(readBrightness());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) revealControls();
     });
   }
+
+  @override
+  void didUpdateWidget(covariant PlaybackView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active ||
+        widget.remoteSource != oldWidget.remoteSource) {
+      watchCache();
+    }
+  }
+
+  void watchCache() {
+    cacheTimer?.cancel();
+    cache = const PlaybackCache();
+    if (!widget.active || widget.remoteSource == null) return;
+    cacheTimer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => unawaited(updateCache()),
+    );
+  }
+
+  Future<void> updateCache() async {
+    final source = widget.remoteSource;
+    final native = player.platform;
+    if (source == null ||
+        widget.opening ||
+        readingCache ||
+        native is! NativePlayer) {
+      return;
+    }
+
+    readingCache = true;
+    try {
+      final values = await Future.wait([
+        native.getProperty('demuxer-cache-state'),
+        native.getProperty('cache-speed'),
+        native.getProperty('seekable'),
+      ]);
+      if (!mounted || source != widget.remoteSource) return;
+      final next = PlaybackCache.read(
+        values[0],
+        speed: double.tryParse(values[1]),
+        seekable: switch (values[2]) {
+          'yes' => true,
+          'no' => false,
+          _ => null,
+        },
+      );
+      setState(() => cache = next);
+    } catch (_) {
+      // Playback and gestures continue even if cache telemetry is unavailable.
+    } finally {
+      readingCache = false;
+    }
+  }
+
+  bool get canSeek =>
+      player.state.duration > Duration.zero && cache.seekable != false;
 
   void refresh() {
     if (mounted) setState(() {});
@@ -96,8 +164,10 @@ class _PlaybackViewState extends State<PlaybackView> {
 
   @override
   void dispose() {
+    instantTaps.clear();
     hintTimer?.cancel();
     controlsTimer?.cancel();
+    cacheTimer?.cancel();
     for (final subscription in subscriptions) {
       unawaited(subscription.cancel());
     }
@@ -128,8 +198,12 @@ class _PlaybackViewState extends State<PlaybackView> {
 
   void seekTo(Duration target) {
     final duration = player.state.duration;
-    if (duration > Duration.zero) {
-      unawaited(player.seek(clampSeek(target, duration)));
+    if (canSeek) {
+      unawaited(
+        player.seek(clampSeek(target, duration)).catchError((Object _) {
+          notify('Unable to seek here.');
+        }),
+      );
     }
   }
 
@@ -257,9 +331,7 @@ class _PlaybackViewState extends State<PlaybackView> {
           ? Axis.horizontal
           : Axis.vertical;
     }
-    if (dragAxis == Axis.horizontal &&
-        settings.touchScrub &&
-        player.state.duration > Duration.zero) {
+    if (dragAxis == Axis.horizontal && settings.touchScrub && canSeek) {
       final distance = drag.dx / math.max(size.width, 1);
       final span = math.min<double>(
         player.state.duration.inMilliseconds.toDouble(),
@@ -304,47 +376,73 @@ class _PlaybackViewState extends State<PlaybackView> {
     }
   }
 
-  Widget inputSurface(Size size) => Listener(
-    onPointerSignal: wheel,
-    onPointerHover: (_) => revealControls(),
-    child: Platform.isAndroid
-        ? GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              if (visible && player.state.playing) {
-                controlsTimer?.cancel();
-                setState(() => visible = false);
-              } else {
-                revealControls();
-              }
-            },
-            onDoubleTapDown: settings.touchDoubleTap
-                ? (details) {
-                    doubleTap = details.localPosition.dx < size.width / 2
-                        ? PlayerAction.backward
-                        : PlayerAction.forward;
-                  }
-                : null,
-            onDoubleTap: settings.touchDoubleTap
-                ? () => invoke(doubleTap)
-                : null,
-            onLongPressStart: (_) => startHold(),
-            onLongPressEnd: (_) => stopHold(),
-            onLongPressCancel: stopHold,
-            onPanStart: startPan,
-            onPanUpdate: (event) => updatePan(event, size),
-            onPanEnd: (_) => endPan(commit: true),
-            onPanCancel: () => endPan(commit: false),
-          )
-        : GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              widget.focusNode.requestFocus();
-              invoke(PlayerAction.playPause);
-            },
-            onDoubleTap: settings.mouseDoubleTap ? widget.onFullscreen : null,
-          ),
-  );
+  void toggleControls() {
+    if (visible) {
+      controlsTimer?.cancel();
+      setState(() => visible = false);
+    } else {
+      revealControls();
+    }
+  }
+
+  void instantTouch(TapUpDetails details, Size size) {
+    if (settings.touchDoubleTap && instantTaps.add(details.localPosition)) {
+      if (visibleBeforeTap) {
+        revealControls();
+      } else if (visible) {
+        toggleControls();
+      }
+      invoke(
+        details.localPosition.dx < size.width / 2
+            ? PlayerAction.backward
+            : PlayerAction.forward,
+      );
+      return;
+    }
+    visibleBeforeTap = visible;
+    toggleControls();
+  }
+
+  Widget inputSurface(Size size) {
+    final instant = MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerSignal: wheel,
+      onPointerHover: (_) => revealControls(),
+      child: Platform.isAndroid
+          ? GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: instant ? null : toggleControls,
+              onTapUp: instant
+                  ? (details) => instantTouch(details, size)
+                  : null,
+              onDoubleTapDown: !instant && settings.touchDoubleTap
+                  ? (details) {
+                      doubleTap = details.localPosition.dx < size.width / 2
+                          ? PlayerAction.backward
+                          : PlayerAction.forward;
+                    }
+                  : null,
+              onDoubleTap: !instant && settings.touchDoubleTap
+                  ? () => invoke(doubleTap)
+                  : null,
+              onLongPressStart: (_) => startHold(),
+              onLongPressEnd: (_) => stopHold(),
+              onLongPressCancel: stopHold,
+              onPanStart: startPan,
+              onPanUpdate: (event) => updatePan(event, size),
+              onPanEnd: (_) => endPan(commit: true),
+              onPanCancel: () => endPan(commit: false),
+            )
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                widget.focusNode.requestFocus();
+                invoke(PlayerAction.playPause);
+              },
+              onDoubleTap: settings.mouseDoubleTap ? widget.onFullscreen : null,
+            ),
+    );
+  }
 
   Widget overlay(double width) {
     final state = player.state;
@@ -363,13 +461,17 @@ class _PlaybackViewState extends State<PlaybackView> {
         child: IgnorePointer(
           ignoring: !visible,
           child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 180),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
             opacity: visible ? 1 : 0,
             child: PlaybackBar(
               width: width,
               title: widget.title,
               position: preview ?? state.position,
               duration: state.duration,
+              canSeek: canSeek,
+              buffered: cache.ranges,
               playing: state.playing,
               rate: state.rate,
               volume: state.volume,
@@ -399,69 +501,121 @@ class _PlaybackViewState extends State<PlaybackView> {
     child: ClipRRect(
       borderRadius: BorderRadius.circular(widget.full ? 0 : 9),
       child: ColoredBox(
-        color: const Color(0xff090b0e),
+        color: widget.hasSource
+            ? const Color(0xff090b0e)
+            : AppPalette.of(context).surface,
         child: LayoutBuilder(
           builder: (context, space) {
             final size = Size(space.maxWidth, space.maxHeight);
             if (!widget.hasSource) {
-              return const Center(
+              return Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(m.Icons.play_circle_outline, size: 48, color: accent),
-                    SizedBox(height: 10),
-                    Text(
+                    Icon(
+                      m.Icons.play_circle_outline,
+                      size: 48,
+                      color: AppPalette.of(context).accent,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
                       'Open a video to start',
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    SizedBox(height: 6),
+                    const SizedBox(height: 6),
                     Text(
-                      'Local files and direct media URLs',
-                      style: TextStyle(color: muted),
+                      'Local files, video links, and webpages',
+                      style: TextStyle(color: AppPalette.of(context).muted),
                     ),
                   ],
                 ),
               );
             }
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Video(controller: widget.controller, controls: NoVideoControls),
-                inputSurface(size),
-                if (widget.opening || player.state.buffering)
-                  const Center(child: IgnorePointer(child: ProgressRing())),
-                if (preview != null || hint != null)
-                  Center(
-                    child: IgnorePointer(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0xdd111418),
-                          border: Border.all(color: separator),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 12,
-                        ),
-                        child: Text(
-                          preview == null ? hint! : clockText(preview!),
-                          style: const TextStyle(fontSize: 20),
-                        ),
+            return FluentTheme(
+              data: AppPalette.night.theme,
+              child: AppMotion(
+                enabled: true,
+                child: DefaultTextStyle.merge(
+                  style: const TextStyle(color: Colors.white),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Video(
+                        controller: widget.controller,
+                        controls: NoVideoControls,
                       ),
-                    ),
+                      inputSurface(size),
+                      if (widget.error == null &&
+                          (widget.opening || player.state.buffering))
+                        Center(
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xdd111418),
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (MediaQuery.disableAnimationsOf(context))
+                                      const Text('Loading…')
+                                    else
+                                      const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: ProgressRing(),
+                                      ),
+                                    if (widget.remoteSource != null) ...[
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        bufferSpeedText(cache.bytesPerSecond),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (preview != null || hint != null)
+                        Center(
+                          child: IgnorePointer(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: const Color(0xdd111418),
+                                border: Border.all(
+                                  color: AppPalette.night.separator,
+                                ),
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 12,
+                              ),
+                              child: Text(
+                                preview == null ? hint! : clockText(preview!),
+                                style: const TextStyle(fontSize: 20),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (widget.error case final String message)
+                        Center(
+                          child: Text(
+                            message,
+                            style: const TextStyle(color: Color(0xffffaaa7)),
+                          ),
+                        ),
+                      overlay(size.width),
+                    ],
                   ),
-                if (widget.error case final String message)
-                  Center(
-                    child: Text(
-                      message,
-                      style: const TextStyle(color: Color(0xffffaaa7)),
-                    ),
-                  ),
-                overlay(size.width),
-              ],
+                ),
+              ),
             );
           },
         ),

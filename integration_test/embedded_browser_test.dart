@@ -1,0 +1,564 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:p4player/app_settings.dart';
+import 'package:p4player/browser_history.dart';
+import 'package:p4player/browser_page_memory.dart';
+import 'package:p4player/embedded_browser.dart';
+import 'package:p4player/page_workspace.dart';
+import 'package:p4player/web_video_resolver.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> waitFor(
+  WidgetTester tester,
+  bool Function() check,
+  String action,
+) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 20));
+  do {
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await tester.pump();
+    if (check()) return;
+  } while (DateTime.now().isBefore(deadline));
+  fail('Timed out: $action');
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets(
+    'embedded WebView sees dynamic videos and navigates its own history',
+    (tester) async {
+      final counts = <String, int>{};
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final root = 'http://127.0.0.1:${server.port}';
+      final childPage = const HtmlEscape(HtmlEscapeMode.attribute)
+          .convert(r"""<!doctype html>
+          <video src="/child.mp4" preload="none" style="width:300px;height:150px"></video>
+          <script>
+            addEventListener('message', (event) => {
+              if (event.data === 'fixture-ping') {
+                parent.postMessage({fixtureReady: true}, '*');
+                return;
+              }
+              if (event.data !== 'simulate-site-volume') return;
+              const video = document.querySelector('video');
+              video.muted = false;
+              video.dispatchEvent(new Event('play'));
+              parent.postMessage({fixtureQuiet: video.muted && video.paused}, '*');
+            });
+          </script>""");
+      server.listen((request) async {
+        final path = request.uri.path;
+        counts.update(path, (value) => value + 1, ifAbsent: () => 1);
+        final response = request.response;
+        response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+        response.headers.contentType = ContentType.html;
+        if (path == '/watch') {
+          response.write(r'''
+          <!doctype html><html><head><title>Fixture player</title></head>
+          <body style="min-height:2400px"><div style="height:80px"></div><script>
+            setTimeout(() => {
+              for (const [name, url] of [['First fixture', '/first.mp4'],
+                                         ['Second fixture', '/second.mp4']]) {
+                const video = document.createElement('video');
+                video.preload = 'none';
+                video.src = url;
+                video.title = name;
+                const player = document.createElement('div');
+                player.style.cssText = 'width:300px;height:150px;position:relative';
+                const chrome = document.createElement('button');
+                chrome.style.cssText = 'position:absolute;left:0;bottom:0';
+                chrome.textContent = 'site custom control';
+                player.append(video, chrome);
+                document.body.append(player);
+              }
+            }, 120);
+          </script></body></html>''');
+        } else if (path == '/spa') {
+          response.write(r'''
+          <!doctype html><title>Same-document fixture</title>
+          <main><video title="Old route" src="/spa-old.mp4" preload="none"></video></main>
+          <script>
+            const render = () => {
+              const names = location.hash === '#second' ? ['new-a', 'new-b'] :
+                location.hash === '#empty' ? [] : ['old'];
+              document.querySelector('main').replaceChildren(...names.map(name => {
+                const video = document.createElement('video');
+                video.title = name;
+                video.preload = 'none';
+                video.src = '/spa-' + name + '.' + 'mp4';
+                return video;
+              }));
+            };
+            window.switchFixtureRoute = (hash, replace) => {
+              history[replace ? 'replaceState' : 'pushState']({}, '', hash);
+              render();
+            };
+            addEventListener('popstate', render);
+          </script>''');
+        } else if (path == '/framed') {
+          response.write('''<!doctype html><title>Framed fixture</title>
+            <div style="width:364px;height:204px">
+              <iframe srcdoc="$childPage" style="width:360px;height:200px"></iframe>
+              <script type="application/json">{"source":"$root/child.mp4"}</script>
+            </div>
+            <script>
+              addEventListener('message', (event) => {
+                if (event.source === document.querySelector('iframe').contentWindow &&
+                    event.data && typeof event.data === 'object') {
+                  if (event.data.fixtureReady === true) window.fixtureReady = true;
+                  if (typeof event.data.fixtureQuiet === 'boolean') window.fixtureQuiet = event.data.fixtureQuiet;
+                }
+              });
+            </script>''');
+        } else {
+          response.write(
+            '<!doctype html><title>Other page</title><p>Other page</p>',
+          );
+        }
+        await response.close();
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      WebVideo? selected;
+      String? failedProbe;
+      final browserKey = GlobalKey<EmbeddedBrowserState>();
+      var returns = 0;
+      final history = BrowserHistory(preferences);
+      final memory = BrowserPageMemory(Uri.parse('$root/home'));
+      await tester.pumpWidget(
+        FluentApp(
+          home: StatefulBuilder(
+            builder: (context, update) {
+              final browser = browserKey.currentState;
+              final count = browser?.discovered.length ?? 0;
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        key: const ValueKey('browser-back'),
+                        onPressed: browser?.canBack == true
+                            ? () => browser!.step(-1)
+                            : null,
+                        icon: const Icon(FluentIcons.back),
+                      ),
+                      IconButton(
+                        key: const ValueKey('browser-forward'),
+                        onPressed: browser?.canForward == true
+                            ? () => browser!.step(1)
+                            : null,
+                        icon: const Icon(FluentIcons.forward),
+                      ),
+                      IconButton(
+                        key: const ValueKey('browser-refresh'),
+                        onPressed: browser?.canReload == true
+                            ? browser!.refresh
+                            : null,
+                        icon: const Icon(FluentIcons.refresh),
+                      ),
+                      Button(
+                        onPressed: browser?.canPlayHere == true
+                            ? browser!.playHere
+                            : null,
+                        child: Text('Play here ($count)'),
+                      ),
+                      Text(browser?.current?.toString() ?? ''),
+                    ],
+                  ),
+                  Expanded(
+                    child: EmbeddedBrowser(
+                      key: browserKey,
+                      history: history,
+                      memory: memory,
+                      visible: true,
+                      onChanged: () => update(() {}),
+                      onRestoreHistory: (_) {},
+                      onPrepare: (candidate) async =>
+                          candidate.uri.path != failedProbe,
+                      onPlay: (video, _) async {
+                        selected = video;
+                      },
+                      onStop: () async {
+                        returns++;
+                      },
+                      inlinePlayer: const Text('Inline fixture playback'),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+      Future<void> go(String path) async {
+        await browserKey.currentState!.navigate(Uri.parse('$root$path'));
+        await tester.pump();
+      }
+
+      await waitFor(
+        tester,
+        () =>
+            browserKey.currentState?.canReload == true &&
+            browserKey.currentState?.progress == 100 &&
+            counts.containsKey('/home'),
+        'WebView initialization',
+      );
+      await go('/watch');
+      await waitFor(
+        tester,
+        () => find.text('Play here (2)').evaluate().isNotEmpty,
+        'dynamic video discovery',
+      );
+      final firstChoice = find.textContaining(RegExp(r'^\d+\. First fixture$'));
+      final secondChoice = find.textContaining(
+        RegExp(r'^\d+\. Second fixture$'),
+      );
+      await tester.tap(find.text('Play here (2)'));
+      await waitFor(
+        tester,
+        () =>
+            firstChoice.evaluate().isNotEmpty &&
+            secondChoice.evaluate().isNotEmpty,
+        'both named video choices appear',
+      );
+      await tester.tap(secondChoice);
+      await waitFor(tester, () => selected != null, 'selected video handoff');
+      expect(selected!.uri.path, '/second.mp4');
+      expect(find.text('Inline fixture playback'), findsOneWidget);
+      expect(find.text('p4player'), findsOneWidget);
+      expect(browserKey.currentState!.current!.path, '/watch');
+      final originalOpacity = await browserKey.currentState!.controller!
+          .evaluateJavascript(
+            source: "document.querySelector('video[title=\"Second fixture\"]').parentElement.style.getPropertyValue('opacity')",
+          );
+      expect(originalOpacity, '0');
+      final state = browserKey.currentState!;
+      final original = await state.controller!.evaluateJavascript(
+        source: r'''(() => {
+          const video = document.querySelector('video[title="Second fixture"]');
+          video.muted = false;
+          video.dispatchEvent(new Event('play'));
+          return video.paused && video.muted && video.parentElement.inert;
+        })()''',
+      );
+      expect(original, isTrue);
+      final overlay = find.byKey(const ValueKey('inline-browser-player'));
+      final beforeScroll = tester.getTopLeft(overlay).dy;
+      await browserKey.currentState!.controller!.evaluateJavascript(
+        source: 'window.scrollBy(0, 45)',
+      );
+      await waitFor(
+        tester,
+        () => tester.getTopLeft(overlay).dy < beforeScroll - 5,
+        'inline player follows web scrolling',
+      );
+
+      await go('/other');
+      await waitFor(
+        tester,
+        () => counts.containsKey('/other'),
+        'second navigation',
+      );
+      await waitFor(
+        tester,
+        () => find.text('Play here (0)').evaluate().isNotEmpty,
+        'full-page navigation clears the video list',
+      );
+      expect(returns, 1);
+      final back = find.byKey(const ValueKey('browser-back'));
+      final forward = find.byKey(const ValueKey('browser-forward'));
+      await waitFor(
+        tester,
+        () => tester.widget<IconButton>(back).onPressed != null,
+        'back enabled',
+      );
+      await tester.tap(back);
+      await waitFor(
+        tester,
+        () => find.text('Play here (2)').evaluate().isNotEmpty,
+        'back returns to video page',
+      );
+      await waitFor(
+        tester,
+        () => tester.widget<IconButton>(forward).onPressed != null,
+        'forward enabled',
+      );
+      await tester.tap(forward);
+      await waitFor(
+        tester,
+        () => find.text('$root/other').evaluate().isNotEmpty,
+        'forward returns to other page',
+      );
+      final beforeRefresh = counts['/other'] ?? 0;
+      await tester.tap(find.byKey(const ValueKey('browser-refresh')));
+      await waitFor(
+        tester,
+        () => (counts['/other'] ?? 0) > beforeRefresh,
+        'refresh issues a second request',
+      );
+      expect(
+        preferences.getStringList('embeddedBrowserHistory'),
+        contains('$root/watch'),
+      );
+      await go('/framed');
+      await waitFor(
+        tester,
+        () => find.text('Play here (1)').evaluate().isNotEmpty,
+        'iframe video discovery',
+      );
+      final frameReady = await state.controller!.callAsyncJavaScript(
+        functionBody: '''
+          const frame = document.querySelector('iframe');
+          for (let i = 0; i < 25; i++) {
+            if (window.fixtureReady) return true;
+            frame.contentWindow.postMessage('fixture-ping', '*');
+            await new Promise((resolve) => setTimeout(resolve, 60));
+          }
+          return false;
+        ''',
+      );
+      expect(
+        frameReady?.value,
+        isTrue,
+        reason: 'The child document can receive messages.',
+      );
+      selected = null;
+      expect(
+        await state.chooseVideo(state.discovered.values.toList()),
+        isTrue,
+        reason: state.error,
+      );
+      await waitFor(
+        tester,
+        () => selected != null,
+        'iframe pause confirmation',
+      );
+      expect(selected!.uri.path, '/child.mp4');
+      await state.controller!.evaluateJavascript(
+        source: "document.querySelector('iframe').contentWindow.postMessage('simulate-site-volume', '*')",
+      );
+      final confirmed = await state.controller!.callAsyncJavaScript(
+        functionBody: '''
+          for (let i = 0; i < 15; i++) {
+            if (typeof window.fixtureQuiet === 'boolean') return window.fixtureQuiet;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          }
+          return false;
+        ''',
+      );
+      expect(confirmed?.value, isTrue);
+      final browser = browserKey.currentState!;
+      await browser.dismissInline();
+      await go('/spa');
+      await waitFor(
+        tester,
+        () =>
+            browser.current?.path == '/spa' &&
+            find.text('Play here (1)').evaluate().isNotEmpty,
+        'initial video on the same-document fixture',
+      );
+      expect(browser.discovered.keys.single.path, '/spa-old.mp4');
+      await browser.controller!.evaluateJavascript(
+        source: "switchFixtureRoute('#second', false)",
+      );
+      await waitFor(
+        tester,
+        () => find.text('Play here (2)').evaluate().isNotEmpty,
+        'same-document pushState replaces the video list',
+      );
+      expect(browser.current?.fragment, 'second');
+      await tester.tap(find.text('Play here (2)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r'^\d+\. new-a$')), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^\d+\. new-b$')), findsOneWidget);
+      expect(find.textContaining('Old route'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await browser.controller!.evaluateJavascript(
+        source: "switchFixtureRoute('#empty', true)",
+      );
+      await waitFor(
+        tester,
+        () =>
+            browser.current?.fragment == 'empty' &&
+            find.text('Play here (0)').evaluate().isNotEmpty,
+        'same-document replaceState clears the video list',
+      );
+      await browser.controller!.evaluateJavascript(source: 'history.back()');
+      await waitFor(
+        tester,
+        () =>
+            browser.current?.path == '/spa' &&
+            browser.current?.fragment == '' &&
+            find.text('Play here (1)').evaluate().isNotEmpty,
+        'same-document back discovers only the previous route video',
+      );
+      expect(browser.discovered.keys.single.path, '/spa-old.mp4');
+      final button = await browser.controller!.evaluateJavascript(
+        source: "document.querySelector('[data-p4p-inline-button]:not([hidden])')?.dataset.p4pInlineButton",
+      );
+      expect(button, matches(RegExp(r'^media-\d+$')));
+      final activation = [
+        {
+          'kind': 'activate',
+          'page': browser.current.toString(),
+          'framePath': <String>[],
+          'items': [
+            {'url': '$root/unavailable.mp4', 'anchor': button},
+            {'url': '$root/spa-old.mp4', 'anchor': button},
+          ],
+        },
+      ];
+      browser.lastWebPointer = null;
+      expect(await browser.receiveVideo(activation), isFalse);
+      selected = null;
+      failedProbe = '/unavailable.mp4';
+      browser.lastWebPointer = DateTime.now();
+      expect(await browser.receiveVideo(activation), isTrue);
+      await waitFor(
+        tester,
+        () => selected != null,
+        'explicit video activation',
+      );
+      expect(selected!.uri.path, '/spa-old.mp4');
+      await browser.dismissInline();
+      await browser.controller?.stopLoading();
+      await browser.controller?.loadUrl(
+        urlRequest: URLRequest(url: WebUri('about:blank')),
+      );
+      await waitFor(
+        tester,
+        () => browser.progress == 100,
+        'WebView finishes blank-page cleanup',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+  );
+  testWidgets('workspace keeps independent tabs and restores cold web history', (
+    tester,
+  ) async {
+    final visits = <String, int>{};
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final root = Uri(
+      scheme: 'http',
+      host: '127.0.0.1',
+      port: server.port,
+    ).origin;
+    server.listen((request) async {
+      final path = request.uri.path;
+      visits.update(path, (count) => count + 1, ifAbsent: () => 1);
+      request.response
+        ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..headers.contentType = ContentType.html
+        ..write(
+          '<!doctype html><title>Fixture $path</title><body>Fixture $path</body>',
+        );
+      await request.response.close();
+    });
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final settings = AppSettings(prefs);
+    await tester.pumpWidget(FluentApp(home: PageWorkspace(settings: settings)));
+    await tester.pumpAndSettle();
+    final address = find.byKey(const ValueKey('workspace-address'));
+    final back = find.byKey(
+      ValueKey(Platform.isAndroid ? 'mobile-Back' : 'workspace-back'),
+    );
+    final forward = find.byKey(
+      ValueKey(Platform.isAndroid ? 'mobile-Forward' : 'workspace-forward'),
+    );
+    final tabs = Platform.isAndroid
+        ? find.byKey(const ValueKey('mobile-Tabs'))
+        : find.byTooltip('Show all tabs');
+
+    EmbeddedBrowserState? browser() {
+      final finder = find.byType(EmbeddedBrowser);
+      if (finder.evaluate().length != 1) return null;
+      return tester.state<EmbeddedBrowserState>(finder);
+    }
+
+    Future<void> go(String value) async {
+      await tester.tap(
+        Platform.isAndroid
+            ? find.byKey(const ValueKey('workspace-address-title'))
+            : address,
+      );
+      await tester.pump();
+      await tester.enterText(address, value);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.go);
+      await tester.pump();
+    }
+
+    Future<void> waitPage(String path) async {
+      await waitFor(
+        tester,
+        () =>
+            browser()?.current?.path == path &&
+            browser()?.progress == 100 &&
+            browser()?.pageTitle == 'Fixture $path',
+        path,
+      );
+      await tester.pump();
+    }
+
+    Future<void> step(Finder button, String to) async {
+      await tester.tap(button);
+      await tester.pump();
+      await waitPage(to);
+    }
+
+    Future<void> newBrowser(String path) async {
+      await tester.tap(tabs);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tab-list-new')));
+      await tester.pumpAndSettle();
+      await go('$root$path');
+      await waitPage(path);
+    }
+
+    await go('$root/alpha');
+    await waitPage('/alpha');
+    await go('$root/beta');
+    await waitPage('/beta');
+    await go('p4p://settings');
+    await tester.pumpAndSettle();
+    expect(find.text('Appearance'), findsOneWidget);
+    await step(back, '/beta');
+    await step(back, '/alpha');
+    await step(forward, '/beta');
+
+    await newBrowser('/two');
+    await newBrowser('/three');
+    await newBrowser('/four');
+    expect(find.byType(EmbeddedBrowser, skipOffstage: false), findsNWidgets(3));
+    final betaVisits = visits['/beta']!;
+    await tester.tap(tabs);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('$root/beta'));
+    await waitPage('/beta');
+    expect(visits['/beta'], greaterThan(betaVisits));
+    await waitFor(
+      tester,
+      () => browser()?.canBack == true,
+      'restored browser history',
+    );
+    await step(back, '/alpha');
+    await step(forward, '/beta');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    settings.dispose();
+  });
+}

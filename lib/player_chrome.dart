@@ -1,13 +1,39 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
-const background = Color(0xff111418);
-const surface = Color(0xff1a1f25);
-const separator = Color(0xff313840);
-const accent = Color(0xff83c5ed);
-const muted = Color(0xffa4afbc);
+import 'app_theme.dart';
+
+class AppTooltip extends StatelessWidget {
+  const AppTooltip({super.key, required this.message, required this.child});
+
+  final String message;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!MediaQuery.disableAnimationsOf(context)) {
+      return Tooltip(message: message, child: child);
+    }
+    return RawTooltip(
+      semanticsTooltip: message,
+      animationStyle: AnimationStyle.noAnimation,
+      tooltipBuilder: (_, _) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppPalette.of(context).surface,
+          border: Border.all(color: AppPalette.of(context).separator),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Text(message),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
 
 Widget actionIcon(IconData icon, String label, VoidCallback onPressed) =>
-    Tooltip(
+    AppTooltip(
       message: label,
       child: IconButton(onPressed: onPressed, icon: Icon(icon, size: 20)),
     );

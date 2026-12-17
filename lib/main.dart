@@ -1,29 +1,60 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:window_manager/window_manager.dart';
 
-import 'player_chrome.dart';
-import 'player_screen.dart';
+import 'app_motion.dart';
+import 'app_settings.dart';
+import 'app_theme.dart';
+import 'page_workspace.dart';
+import 'windows_window_chrome.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
 
-  final preferences = await SharedPreferences.getInstance();
+  final settings = AppSettings(await SharedPreferences.getInstance());
   runApp(
-    FluentApp(
+    P4PlayerApp(
+      settings: settings,
+      desktopWindow: prepareWindowsChrome(),
+      initialAddress: args.firstOrNull,
+    ),
+  );
+}
+
+class P4PlayerApp extends StatelessWidget {
+  const P4PlayerApp({
+    super.key,
+    required this.settings,
+    this.desktopWindow,
+    this.initialAddress,
+  });
+
+  final AppSettings settings;
+  final Window? desktopWindow;
+  final String? initialAddress;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (context, home) => FluentApp(
       title: 'p4player',
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
-      darkTheme: FluentThemeData(
-        brightness: Brightness.dark,
-        accentColor: Colors.blue,
-        scaffoldBackgroundColor: background,
+      themeMode: settings.nightMode ? ThemeMode.dark : ThemeMode.light,
+      theme: AppPalette.day.theme,
+      darkTheme: AppPalette.night.theme,
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppPalette.of(context).systemUiStyle,
+        child: AppMotion(enabled: settings.animationsEnabled, child: child!),
       ),
-      home: PlayerHome(
-        preferences: preferences,
-        initialSource: args.isEmpty ? null : args.first,
-      ),
+      home: home!,
+    ),
+    child: PageWorkspace(
+      settings: settings,
+      desktopWindow: desktopWindow,
+      initialAddress: initialAddress,
     ),
   );
 }

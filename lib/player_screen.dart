@@ -1,274 +1,426 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' as m;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'android_fullscreen_orientation.dart';
+import 'app_settings.dart';
+import 'browser_playback_probe.dart';
+import 'browser_video_bridge.dart' show browserMediaReferer;
 import 'controls.dart';
-import 'dialogs.dart';
 import 'favorites.dart';
-import 'favorites_panel.dart';
 import 'playback_view.dart';
-import 'player_chrome.dart';
+import 'web_video_resolver.dart';
 
-class PlayerHome extends StatefulWidget {
-  const PlayerHome({super.key, required this.preferences, this.initialSource});
-  final SharedPreferences preferences;
-  final String? initialSource;
-
-  @override
-  State<PlayerHome> createState() => _PlayerHomeState();
+class PlaybackBookmark {
+  String? source;
+  Uri? page;
+  Duration position = Duration.zero;
+  double? volume, rate;
 }
 
-class _PlayerHomeState extends State<PlayerHome> {
-  final player = Player();
-  late final video = VideoController(player);
-  late final settings = ControlSettings.decode(
-    widget.preferences.getString('controls'),
-  );
-  late final favorites = FavoriteStore(widget.preferences);
-  final videoFocus = FocusNode();
-  late final StreamSubscription<String> errorSubscription;
-  String? source, error;
-  String title = '';
-  bool opening = false,
-      full = false,
-      showLibrary = false,
-      switchingMode = false;
+typedef PlaybackHost = Widget Function(
+  Widget playback,
+  Future<bool> Function(WebVideo) prepare,
+  Future<void> Function(WebVideo, Duration) play,
+  Future<void> Function() stop,
+);
+
+/// Owns a native player only once a page actually opens media.
+class PagePlayback extends StatefulWidget {
+  const PagePlayback({
+    super.key,
+    required this.appSettings,
+    required this.favorites,
+    required this.active,
+    required this.bookmark,
+    required this.onFullscreen,
+    this.desktopWindow,
+    this.media,
+    this.host,
+    this.onBrowserPlaybackFailure,
+  });
+
+  final AppSettings appSettings;
+  final FavoriteStore favorites;
+  final bool active;
+  final PlaybackBookmark bookmark;
+  final ValueChanged<bool> onFullscreen;
+  final Window? desktopWindow;
+  final WebVideo? media;
+  final PlaybackHost? host;
+  final VoidCallback? onBrowserPlaybackFailure;
+
+  @override
+  State<PagePlayback> createState() => PagePlaybackState();
+}
+
+class PagePlaybackState extends State<PagePlayback> {
+  Player? _player;
+  VideoController? _video;
+  final _focus = FocusNode();
+  final _orientation = AndroidFullscreenOrientation();
+  StreamSubscription<String>? _errors;
+  StreamSubscription<VideoParams>? _videoParams;
+  Completer<bool>? _preparing;
+  String? _source, _error;
+  bool _probeMuted = false;
+  Uri? _sourcePage;
+  var _title = '';
+  var _opening = false, _full = false, _changingFullscreen = false;
+  var _playingOperation = 0;
 
   @override
   void initState() {
     super.initState();
-    errorSubscription = player.stream.error.listen((_) {
-      if (mounted && source != null) {
+    if (widget.media case final media?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final old = widget.bookmark;
+        final restore = old.source == _mediaSource(media);
+        unawaited(
+          _open(
+            media,
+            play: widget.active && !restore,
+            start: restore ? old.position : Duration.zero,
+          ),
+        );
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PagePlayback oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      _remember();
+      _focus.unfocus();
+      unawaited(_pause());
+    } else if (!oldWidget.active && widget.active && _player != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.active && _focus.context != null) {
+          _focus.requestFocus();
+        }
+      });
+    }
+  }
+
+  Future<void> _pause() async {
+    try {
+      await _player?.pause();
+    } catch (_) {
+      // A backing player can be disposed while an async pause is pending.
+    }
+  }
+
+  void _remember() {
+    final player = _player;
+    if (player == null || _source == null || _opening || _probeMuted) return;
+    widget.bookmark
+      ..source = _source
+      ..page = _sourcePage
+      ..position = player.state.position
+      ..volume = player.state.volume
+      ..rate = player.state.rate;
+  }
+
+  Future<void> _release() async {
+    final oldPlayer = _player;
+    final errors = _errors;
+    final params = _videoParams;
+    _player = null;
+    _video = null;
+    _errors = null;
+    _videoParams = null;
+    await errors?.cancel();
+    await params?.cancel();
+    await oldPlayer?.dispose();
+  }
+
+  Player _allocate({bool webCompatibility = false}) {
+    final player = _player = Player();
+    _video = VideoController(
+      player,
+      configuration: VideoControllerConfiguration(
+        // Web streams can switch profiles mid-stream. Prefer a stable CPU
+        // decode path for handoffs while keeping the GPU texture renderer.
+        hwdec: webCompatibility ? 'no' : null,
+      ),
+    );
+    // media_kit initializes each video controller in a post-frame callback.
+    // A retry can allocate the controller after the preceding frame ended.
+    WidgetsBinding.instance.ensureVisualUpdate();
+    _errors = player.stream.error.listen((_) {
+      if (mounted && _player == player && _source != null) {
+        final pending = _preparing;
+        if (pending != null && !pending.isCompleted) pending.complete(false);
+        if (pending == null && !_probeMuted) {
+          widget.onBrowserPlaybackFailure?.call();
+        }
         setState(
-          () => error =
-              'Playback failed. Check the file or use a direct media URL.',
+          () => _error =
+              'Playback failed. Check that the file or stream is available.',
         );
       }
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      videoFocus.requestFocus();
-      if (widget.initialSource case final String value) {
-        unawaited(openMedia(value));
-      }
-    });
+    if (Platform.isAndroid) {
+      _videoParams = player.stream.videoParams.listen((params) {
+        unawaited(_updateOrientation(params));
+      });
+    }
+    return player;
   }
 
   @override
   void dispose() {
-    unawaited(errorSubscription.cancel());
-    videoFocus.dispose();
-    unawaited(player.dispose());
+    _remember();
+    _playingOperation++;
+    final pending = _preparing;
+    if (pending != null && !pending.isCompleted) pending.complete(false);
+    unawaited(_release());
+    if (_orientation.active) unawaited(_orientation.restore());
+    _focus.dispose();
     super.dispose();
   }
 
-  Future<void> openMedia(String value, {String? displayName}) async {
-    if (opening) return;
-    final remote = isMediaUrl(value);
-    if (!remote &&
-        !value.startsWith('content://') &&
-        !await File(value).exists()) {
-      if (mounted) {
-        setState(
-          () => error = 'File unavailable. Open it from its current location.',
-        );
+  String _mediaSource(WebVideo media) => media.uri.scheme == 'file'
+      ? media.uri.toFilePath()
+      : media.uri.toString();
+
+  Future<bool> _open(
+    WebVideo media, {
+    required bool play,
+    Duration start = Duration.zero,
+    bool handoff = false,
+  }) async {
+    if (!mounted || _opening) return false;
+    final value = _mediaSource(media);
+    final operation = ++_playingOperation;
+    setState(() {
+      _source = value;
+      _sourcePage = media.page;
+      _title = media.label;
+      _probeMuted = handoff;
+      _opening = true;
+      _error = null;
+    });
+    bool current() => mounted && operation == _playingOperation;
+    try {
+      if (media.uri.scheme == 'file' &&
+          !await File.fromUri(media.uri).exists()) {
+        if (current()) {
+          setState(
+            () =>
+                _error = 'File unavailable. Open it from its current location.',
+          );
+        }
+        return false;
       }
+      // A fresh controller gives each candidate its own first-frame signal.
+      if (handoff && _player != null) await _release();
+      if (!current()) return false;
+      final player = _player ?? _allocate(webCompatibility: handoff);
+      if (handoff) {
+        await player.setVolume(0);
+      } else if (widget.bookmark.volume case final value?) {
+        await player.setVolume(value);
+      }
+      if (!current()) return false;
+      if (widget.bookmark.rate case final value?) {
+        await player.setRate(value);
+      }
+      if (!current()) return false;
+      final referer = browserMediaReferer(
+        media.document ?? media.page,
+        media.uri,
+      );
+      await player.open(
+        Media(
+          value,
+          start: start > Duration.zero ? start : null,
+          httpHeaders: referer == null
+              ? null
+              : {HttpHeaders.refererHeader: referer},
+        ),
+        play: (play || handoff) && widget.active,
+      );
+      if (!current()) return false;
+      if (!widget.active) await _pause();
+      if (!current()) return false;
+      if (handoff) {
+        final pending = _preparing;
+        if (pending == null || _error != null) return false;
+        if (!await waitForBrowserVideo(_video!, pending)) {
+          await player.pause();
+          return false;
+        }
+        if (!current()) return false;
+        await player.pause();
+      }
+      return current() && _error == null;
+    } catch (_) {
+      if (current()) setState(() => _error = 'Unable to open this video.');
+      return false;
+    } finally {
+      if (current()) {
+        setState(() => _opening = false);
+        if (!handoff && widget.active) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && widget.active) _focus.requestFocus();
+          });
+        }
+      }
+    }
+  }
+
+  Future<bool> _prepare(WebVideo video) async {
+    if (!widget.active || _opening || _preparing != null) return false;
+    final ready = _preparing = Completer<bool>();
+    try {
+      return await _open(video, play: false, handoff: true).timeout(
+        const Duration(seconds: 18),
+        onTimeout: () {
+          if (_preparing == ready && mounted && !ready.isCompleted) {
+            ready.complete(false);
+          }
+          if (_preparing == ready && mounted) {
+            _playingOperation++;
+            setState(() => _opening = false);
+            // Detach now. A stalled native operation must not block the
+            // next rendition, and this player remains muted until disposal.
+            unawaited(_release().catchError((Object _) {}));
+          }
+          return false;
+        },
+      );
+    } finally {
+      if (_preparing == ready) _preparing = null;
+    }
+  }
+
+  Future<void> _play(WebVideo video, Duration position) async {
+    final player = _player;
+    final operation = _playingOperation;
+    if (player == null || _source != video.uri.toString() || !widget.active) {
       return;
     }
+    final old = widget.bookmark;
+    final start = old.source == _source && old.page == _sourcePage
+        ? old.position
+        : position;
+    if (start > Duration.zero && player.state.duration > start) {
+      await player.seek(start);
+    }
+    if (mounted && operation == _playingOperation && widget.active) {
+      await player.setVolume(widget.bookmark.volume ?? 100);
+      if (!mounted || operation != _playingOperation || !widget.active) return;
+      _probeMuted = false;
+      await player.play();
+      if (mounted && widget.active) _focus.requestFocus();
+    }
+  }
+
+  Future<void> _stop() async {
+    _remember();
+    _playingOperation++;
+    final pending = _preparing;
+    if (pending != null && !pending.isCompleted) pending.complete(false);
+    if (_full) await toggleFullscreen();
     if (!mounted) return;
-    final uri = Uri.tryParse(value);
-    final label =
-        displayName ??
-        (remote
-            ? (uri!.pathSegments.isEmpty ? uri.host : uri.pathSegments.last)
-            : value.split(RegExp(r'[/\\]')).last);
+    final player = _player;
     setState(() {
-      source = value;
-      title = label.isEmpty ? 'Untitled video' : label;
-      opening = true;
-      error = null;
-      showLibrary = false;
+      _source = null;
+      _sourcePage = null;
+      _title = '';
+      _probeMuted = false;
+      _error = null;
+      _opening = false;
     });
+    await player?.stop();
+  }
+
+  Future<void> _updateOrientation(VideoParams params) async {
     try {
-      await player.open(Media(value));
+      await _orientation.update(params);
     } catch (_) {
-      if (mounted) setState(() => error = 'Unable to open this video.');
-    } finally {
-      if (mounted) {
-        setState(() => opening = false);
-        videoFocus.requestFocus();
-      }
+      if (mounted) setState(() => _error = 'Unable to rotate the video.');
     }
   }
 
-  Future<void> pickFile() async {
+  Future<void> toggleFullscreen() async {
+    if (_changingFullscreen || !widget.active) return;
+    _changingFullscreen = true;
     try {
-      final result = await FilePicker.pickFiles(type: FileType.video);
-      if (result.isNotEmpty && result.first.path != null) {
-        await openMedia(result.first.path!, displayName: result.first.name);
-      }
-    } catch (_) {
-      if (mounted) setState(() => error = 'Unable to open the file picker.');
-    }
-  }
-
-  Future<void> promptUrl() async {
-    final url = await showDialog<String>(
-      context: context,
-      builder: (_) => const MediaUrlDialog(),
-    );
-    if (url != null) await openMedia(url);
-    if (mounted && source != null) videoFocus.requestFocus();
-  }
-
-  Future<void> showSettings() async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => ControlDialog(
-        settings: settings,
-        onChange: () => unawaited(
-          widget.preferences.setString('controls', settings.encode()),
-        ),
-      ),
-    );
-    if (mounted) {
-      setState(() {});
-      if (source != null) videoFocus.requestFocus();
-    }
-  }
-
-  Future<void> fullscreen() async {
-    if (switchingMode) return;
-    switchingMode = true;
-    try {
+      final entering = !_full;
       if (Platform.isWindows) {
-        final window = WindowManager.instance.getCurrent();
+        final window =
+            widget.desktopWindow ?? WindowManager.instance.getCurrent();
         if (window == null) throw StateError('No active player window');
-        window.isFullScreen = !full;
+        window.isFullScreen = entering;
       } else {
         await SystemChrome.setEnabledSystemUIMode(
-          full ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
+          entering ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
         );
       }
-      if (mounted) {
-        setState(() => full = !full);
-        videoFocus.requestFocus();
+      if (!mounted) return;
+      setState(() => _full = entering);
+      widget.onFullscreen(entering);
+      _focus.requestFocus();
+      if (Platform.isAndroid) {
+        if (entering) {
+          _orientation.active = true;
+          if (_player case final player?) {
+            await _updateOrientation(player.state.videoParams);
+          }
+        } else {
+          await _orientation.restore();
+        }
       }
     } catch (_) {
-      if (mounted) setState(() => error = 'Fullscreen is unavailable.');
+      if (mounted) setState(() => _error = 'Fullscreen is unavailable.');
     } finally {
-      switchingMode = false;
+      _changingFullscreen = false;
     }
   }
 
-  Widget toolbar(bool wide) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-    child: Row(
-      children: [
-        if (wide)
-          const Padding(
-            padding: EdgeInsets.only(right: 20),
-            child: Text(
-              'p4player',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-            ),
-          ),
-        FilledButton(
-          onPressed: opening ? null : pickFile,
-          child: const Text('Open file'),
-        ),
-        const SizedBox(width: 7),
-        Button(
-          onPressed: opening ? null : promptUrl,
-          child: const Text('Open URL'),
-        ),
-        const Spacer(),
-        if (!wide)
-          actionIcon(
-            m.Icons.video_library_outlined,
-            showLibrary ? 'Back to player' : 'Favorites',
-            () {
-              setState(() => showLibrary = !showLibrary);
-            },
-          ),
-        actionIcon(m.Icons.tune, 'Control settings', showSettings),
-      ],
-    ),
-  );
+  Widget _playback() {
+    final player = _player;
+    final video = _video;
+    if (player == null || video == null) {
+      return Center(child: Text(_error ?? 'Opening video…'));
+    }
+    return PlaybackView(
+      key: ObjectKey(player),
+      active: widget.active,
+      player: player,
+      controller: video,
+      settings: widget.appSettings.controls,
+      focusNode: _focus,
+      title: _title,
+      hasSource: _source != null,
+      remoteSource: _source != null && isMediaUrl(_source!) ? _source : null,
+      opening: _opening,
+      full: _full,
+      error: _error,
+      favorite: widget.favorites.contains(_source),
+      onFullscreen: toggleFullscreen,
+      onFavorite: () {
+        if (_source case final source?) {
+          setState(
+            () => widget.favorites.toggle(source, _title, page: _sourcePage),
+          );
+        }
+      },
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: full ? const Color(0xff000000) : background,
-    child: SafeArea(
-      child: LayoutBuilder(
-        builder: (context, space) {
-          final wide = space.maxWidth >= 900;
-          final library = FavoritesPanel(
-            items: favorites.items,
-            opening: opening,
-            onOpen: (uri, name) => openMedia(uri, displayName: name),
-            onRemove: (uri) => setState(() => favorites.remove(uri)),
-          );
-          return Column(
-            children: [
-              if (!full) toolbar(wide),
-              if (!full && error != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                  child: Text(
-                    error!,
-                    style: const TextStyle(color: Color(0xffffaaa7)),
-                  ),
-                ),
-              Expanded(
-                child: !full && !wide && showLibrary
-                    ? library
-                    : Row(
-                        children: [
-                          if (wide && !full)
-                            SizedBox(width: 260, child: library),
-                          Expanded(
-                            child: Padding(
-                              padding: full
-                                  ? EdgeInsets.zero
-                                  : const EdgeInsets.fromLTRB(10, 0, 10, 12),
-                              child: PlaybackView(
-                                player: player,
-                                controller: video,
-                                settings: settings,
-                                focusNode: videoFocus,
-                                title: title,
-                                hasSource: source != null,
-                                opening: opening,
-                                full: full,
-                                error: full ? error : null,
-                                favorite: favorites.contains(source),
-                                onFullscreen: fullscreen,
-                                onFavorite: () {
-                                  if (source case final String value) {
-                                    setState(
-                                      () => favorites.toggle(value, title),
-                                    );
-                                  }
-                                },
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-            ],
-          );
-        },
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final playback = _playback();
+    return widget.host?.call(playback, _prepare, _play, _stop) ?? playback;
+  }
 }

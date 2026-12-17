@@ -3,8 +3,11 @@ import 'dart:math' as math;
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:material_ui/material_ui.dart' as m;
 
+import 'buffered_slider_track.dart';
 import 'controls.dart';
+import 'playback_cache.dart';
 import 'player_chrome.dart';
+import 'app_theme.dart';
 
 class PlaybackBar extends StatelessWidget {
   const PlaybackBar({
@@ -13,6 +16,8 @@ class PlaybackBar extends StatelessWidget {
     required this.title,
     required this.position,
     required this.duration,
+    required this.canSeek,
+    required this.buffered,
     required this.playing,
     required this.rate,
     required this.volume,
@@ -28,7 +33,8 @@ class PlaybackBar extends StatelessWidget {
   final double width, rate, volume;
   final String title;
   final Duration position, duration;
-  final bool playing, favorite, full;
+  final bool playing, favorite, full, canSeek;
+  final List<BufferedRange> buffered;
   final ValueChanged<PlayerAction> onAction;
   final ValueChanged<double> onRate;
   final VoidCallback onFavorite;
@@ -58,24 +64,29 @@ class PlaybackBar extends StatelessWidget {
           m.Material(
             color: const Color(0x00000000),
             child: m.SliderTheme(
-              data: const m.SliderThemeData(
+              data: m.SliderThemeData(
                 trackHeight: 3,
-                activeTrackColor: accent,
-                inactiveTrackColor: Color(0xff56616b),
-                thumbColor: accent,
-                overlayColor: Color(0x3083c5ed),
-                thumbShape: m.RoundSliderThumbShape(enabledThumbRadius: 6),
+                trackShape: BufferedSliderTrack(buffered, duration),
+                activeTrackColor: AppPalette.night.accent,
+                inactiveTrackColor: const Color(0xff56616b),
+                thumbColor: AppPalette.night.accent,
+                overlayColor: MediaQuery.disableAnimationsOf(context)
+                    ? Colors.transparent
+                    : const Color(0x3083c5ed),
+                thumbShape: const m.RoundSliderThumbShape(
+                  enabledThumbRadius: 6,
+                ),
               ),
               child: m.Slider(
                 value: position.inMilliseconds.clamp(0, end).toDouble(),
                 max: end.toDouble(),
                 semanticFormatterCallback: (value) =>
                     clockText(Duration(milliseconds: value.round())),
-                onChanged: duration == Duration.zero
+                onChanged: !canSeek
                     ? null
                     : (value) =>
                           onPreview(Duration(milliseconds: value.round())),
-                onChangeEnd: duration == Duration.zero
+                onChangeEnd: !canSeek
                     ? null
                     : (value) => onSeek(Duration(milliseconds: value.round())),
               ),
