@@ -31,6 +31,7 @@ migrate_working_dir/
 .pub-cache/
 .pub/
 /build/
+/android/build/
 /coverage/
 
 # Symbolication related
@@ -46,3 +47,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local IDE settings and generated Flutter files
+/.vscode/
+/devtools_options.yaml
+/windows/flutter/generated_plugin_registrant.cc
+/windows/flutter/generated_plugin_registrant.h
+/windows/flutter/generated_plugins.cmake
