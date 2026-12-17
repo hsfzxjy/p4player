@@ -1,5 +1,5 @@
 # Project-level configuration.
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.18)
 project(p4player LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
@@ -56,6 +56,7 @@ add_subdirectory("runner")
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+include(webview_media_bridge.cmake)
 
 # Serialize PDB writes for the media_kit plugin during parallel MSVC Debug builds.
 if(MSVC AND TARGET media_kit_libs_windows_video_plugin)
