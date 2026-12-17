@@ -53,6 +53,7 @@ class ControlSettings {
   SlideAction rightSlide = SlideAction.volume;
   bool touchDoubleTap = true;
   bool touchScrub = true;
+  bool nonlinearTouchScrub = false;
   bool mouseDoubleTap = true;
 
   PlayerAction? actionFor(LogicalKeyboardKey key) {
@@ -80,6 +81,7 @@ class ControlSettings {
     'rightSlide': rightSlide.name,
     'touchDoubleTap': touchDoubleTap,
     'touchScrub': touchScrub,
+    'nonlinearTouchScrub': nonlinearTouchScrub,
     'mouseDoubleTap': mouseDoubleTap,
     'keys': {
       for (final binding in keys.entries) binding.key.name: binding.value.keyId,
@@ -109,6 +111,7 @@ class ControlSettings {
         )
         ..touchDoubleTap = (map['touchDoubleTap'] as bool?) ?? true
         ..touchScrub = (map['touchScrub'] as bool?) ?? true
+        ..nonlinearTouchScrub = (map['nonlinearTouchScrub'] as bool?) ?? false
         ..mouseDoubleTap = (map['mouseDoubleTap'] as bool?) ?? true;
       final stored = map['keys'] as Map<String, dynamic>?;
       if (stored != null) {

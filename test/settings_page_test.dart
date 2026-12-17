@@ -61,6 +61,35 @@ void main() {
       final reopened = AppSettings(preferences);
       expect(reopened.controls.seekSeconds, 10);
       expect(reopened.animationsEnabled, isFalse);
+      const nonlinearLabel = 'Nonlinear swipe seeking';
+      if (platform == TargetPlatform.android) {
+        Finder touchToggle(String label) => find.descendant(
+          of: find.byWidgetPredicate(
+            (widget) => widget is Semantics && widget.properties.label == label,
+          ),
+          matching: find.byType(ToggleSwitch),
+        );
+        final nonlinear = touchToggle(nonlinearLabel);
+        await tester.ensureVisible(find.text(nonlinearLabel));
+        await tester.pumpAndSettle();
+        expect(tester.widget<ToggleSwitch>(nonlinear).checked, isFalse);
+        await tester.tap(nonlinear);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ToggleSwitch>(nonlinear).checked, isTrue);
+        final reopenedControls = AppSettings(preferences);
+        expect(reopenedControls.controls.nonlinearTouchScrub, isTrue);
+        reopenedControls.dispose();
+
+        final scrub = touchToggle('Swipe horizontally to seek');
+        await tester.ensureVisible(find.text('Swipe horizontally to seek'));
+        await tester.pumpAndSettle();
+        await tester.tap(scrub);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ToggleSwitch>(nonlinear).onChanged, isNull);
+        expect(tester.widget<ToggleSwitch>(nonlinear).checked, isTrue);
+      } else {
+        expect(find.text(nonlinearLabel), findsNothing);
+      }
       await tester.pumpWidget(const SizedBox.shrink());
       settings.dispose();
       reopened.dispose();

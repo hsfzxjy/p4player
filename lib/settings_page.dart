@@ -168,15 +168,22 @@ class _SettingsPageState extends State<SettingsPage> {
     ),
   );
 
-  Widget toggle(String label, bool value, ValueChanged<bool> update) => row(
+  Widget toggle(
+    String label,
+    bool value,
+    ValueChanged<bool> update, {
+    bool enabled = true,
+    String? description,
+  }) => row(
     label,
     Semantics(
       label: label,
       child: ToggleSwitch(
         checked: value,
-        onChanged: (next) => change(() => update(next)),
+        onChanged: enabled ? (next) => change(() => update(next)) : null,
       ),
     ),
+    description: description,
   );
 
   @override
@@ -324,6 +331,13 @@ class _SettingsPageState extends State<SettingsPage> {
                               'Swipe horizontally to seek',
                               controls.touchScrub,
                               (value) => controls.touchScrub = value,
+                            ),
+                            toggle(
+                              'Nonlinear swipe seeking',
+                              controls.nonlinearTouchScrub,
+                              (value) => controls.nonlinearTouchScrub = value,
+                              enabled: controls.touchScrub,
+                              description: 'Swipe slowly to fine-tune or faster to seek farther.',
                             ),
                           ]),
                       ],

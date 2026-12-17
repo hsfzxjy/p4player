@@ -18,6 +18,7 @@ import 'playback_cache.dart';
 import 'player_chrome.dart';
 import 'app_theme.dart';
 import 'app_motion.dart';
+import 'touch_seek_drag.dart';
 
 class PlaybackView extends StatefulWidget {
   const PlaybackView({
@@ -65,7 +66,7 @@ class _PlaybackViewState extends State<PlaybackView> {
   double? speedBeforeHold;
   double volumeBeforeMute = 100, brightness = 0.5;
   late double dragVolume, dragBrightness;
-  late Duration dragPosition;
+  TouchSeekDrag? touchSeek;
   Offset? dragStart;
   int? lastDragLevel;
   Offset drag = Offset.zero;
@@ -391,7 +392,11 @@ class _PlaybackViewState extends State<PlaybackView> {
     drag = Offset.zero;
     lastDragLevel = null;
     dragAxis = null;
-    dragPosition = player.state.position;
+    touchSeek = TouchSeekDrag(
+      player.state.position,
+      details.sourceTimeStamp,
+      accelerated: settings.nonlinearTouchScrub,
+    );
     dragVolume = player.state.volume;
     dragBrightness = brightness;
   }
@@ -406,14 +411,11 @@ class _PlaybackViewState extends State<PlaybackView> {
           : Axis.vertical;
     }
     if (dragAxis == Axis.horizontal && settings.touchScrub && canSeek) {
-      final distance = drag.dx / math.max(size.width, 1);
-      final span = math.min<double>(
-        player.state.duration.inMilliseconds.toDouble(),
-        120000,
-      );
-      final target = clampSeek(
-        dragPosition + Duration(milliseconds: (distance * span).round()),
-        player.state.duration,
+      final target = touchSeek!.update(
+        dx: drag.dx,
+        width: size.width,
+        duration: player.state.duration,
+        time: details.sourceTimeStamp,
       );
       if (target != preview) setState(() => preview = target);
     } else if (dragAxis == Axis.vertical) {
@@ -450,6 +452,7 @@ class _PlaybackViewState extends State<PlaybackView> {
     final target = preview;
     dragStart = null;
     dragAxis = null;
+    touchSeek = null;
     if (target != null) {
       setState(() => preview = null);
       if (commit) seekTo(target);
