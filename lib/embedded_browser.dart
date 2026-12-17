@@ -839,19 +839,50 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
                   top: 8,
                   left: 8,
                   right: 8,
-                  child: InfoBar(
+                  child: Row(
                     key: const ValueKey('browser-notice'),
-                    title: Text(showLoadNotice ? _pageLoadError : error!),
-                    severity: InfoBarSeverity.error,
-                    onClose: ready
-                        ? () => setState(() {
-                            if (showLoadNotice) {
-                              loadNoticeDismissed = true;
-                            } else {
-                              error = null;
-                            }
-                          })
-                        : null,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: IgnorePointer(
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              showLoadNotice ? _pageLoadError : error!,
+                              style: TextStyle(
+                                color: AppPalette.of(context).error,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (ready) ...[
+                        const SizedBox(width: 4),
+                        SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: IconButton(
+                            key: const ValueKey('dismiss-browser-notice'),
+                            style: const ButtonStyle(
+                              padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                            ),
+                            icon: Icon(
+                              m.Icons.close,
+                              size: 12,
+                              color: AppPalette.of(context).error,
+                              semanticLabel: 'Dismiss notice',
+                            ),
+                            onPressed: () => setState(() {
+                              if (showLoadNotice) {
+                                loadNoticeDismissed = true;
+                              } else {
+                                error = null;
+                              }
+                            }),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
             ],

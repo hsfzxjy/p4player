@@ -539,7 +539,8 @@ void main() {
       await tester.pump();
       expect(banner, findsOneWidget);
       expect(tester.getRect(webView), viewport);
-      tester.widget<InfoBar>(banner).onClose!();
+      expect(tester.getSize(banner).height, lessThanOrEqualTo(24));
+      await tester.tap(find.byKey(const ValueKey('dismiss-browser-notice')));
       await tester.pump();
       expect(banner, findsNothing);
       expect(tester.getRect(webView), viewport);
