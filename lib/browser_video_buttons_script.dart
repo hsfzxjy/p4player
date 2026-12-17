@@ -6,18 +6,29 @@ const browserVideoButtonsScript = r'''
     if (!videoButtons.size || buttonLayoutFrame) return;
     buttonLayoutFrame = requestAnimationFrame(() => {
       buttonLayoutFrame = 0;
-      for (const [video, {host}] of videoButtons) {
-        const rect = video.getBoundingClientRect();
-        const visible = video.isConnected && !backgrounded &&
-          !mediaLock?.root.contains(video) && usable(video, true) &&
-          video.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) !== false &&
-          rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
-        host.hidden = !visible;
-        if (!visible) continue;
-        const x = Math.max(0, rect.left, Math.min(innerWidth, rect.right) - 64);
-        const y = Math.max(0, rect.top) + 4;
-        host.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-
+      const positions = [];
+      const width = innerWidth, height = innerHeight;
+      for (const [video, entry] of videoButtons) {
+        let transform = '';
+        if (video.isConnected && !backgrounded && !mediaLock?.root.contains(video)) {
+          const rect = video.getBoundingClientRect();
+          if (rect.width >= 48 && rect.height >= 32 &&
+              rect.right > 0 && rect.bottom > 0 && rect.left < width && rect.top < height &&
+              video.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) !== false) {
+            const x = Math.max(0, rect.left, Math.min(width, rect.right) - 64);
+            const y = Math.max(0, rect.top) + 4;
+            transform = 'translate(' + x + 'px,' + y + 'px)';
+          }
+        }
+        positions.push([entry, transform]);
+      }
+      // Finish geometry reads before changing any injected styles.
+      for (const [entry, transform] of positions) {
+        const {host} = entry, hidden = !transform;
+        if (host.hidden !== hidden) host.hidden = hidden;
+        if (transform && entry.transform !== transform) {
+          host.style.transform = entry.transform = transform;
+        }
       }
     });
   };

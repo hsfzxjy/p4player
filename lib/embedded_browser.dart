@@ -55,7 +55,8 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   bool get canBack => widget.memory.canStep(-1);
   bool get canForward => widget.memory.canStep(1);
   bool get canReload => controller != null;
-  bool get canPlayHere => discovered.isNotEmpty && handoffToken == null;
+  bool get canPlayHere =>
+      discovered.isNotEmpty && handoffToken == null && !dismissing;
 
   final discovered = <Uri, WebVideo>{};
   InAppWebViewController? controller;
@@ -67,8 +68,9 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   int handoffSerial = 0, probeIndex = 0, probeCount = 0;
   BrowserVideoBounds? inlineBounds;
   String? error;
-  bool ready = false, offering = false;
-  int progress = 100;
+  bool ready = false, offering = false, dismissing = false;
+  final _progress = ValueNotifier<int>(100);
+  int get progress => _progress.value;
   int navigation = 0;
   DateTime? lastWebPointer;
 
@@ -81,10 +83,19 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     unawaited(prepare());
   }
 
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
   Future<void> prepare() async {
     try {
       if (Platform.isWindows) {
-        if (await WebViewEnvironment.getAvailableVersion() == null) {
+        if (await WebViewEnvironment.getAvailableVersion().timeout(
+              const Duration(seconds: 5),
+            ) ==
+            null) {
           if (mounted) {
             setState(
               () => error = 'Microsoft Edge WebView2 Runtime is required.',
@@ -92,7 +103,18 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
           }
           return;
         }
-        final profile = await (windowsProfile ??= createWindowsProfile());
+        final pendingProfile = windowsProfile ??= createWindowsProfile();
+        final WebViewEnvironment profile;
+        try {
+          profile = await pendingProfile.timeout(const Duration(seconds: 10));
+        } on TimeoutException {
+          // The platform may still be creating the shared environment.
+          // Keep that in-flight request instead of starting one per new tab.
+          rethrow;
+        } catch (_) {
+          if (identical(windowsProfile, pendingProfile)) windowsProfile = null;
+          rethrow;
+        }
         if (!mounted) return;
         environment = profile;
       }
@@ -129,13 +151,13 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   void updateAddress(WebUri? url, {bool record = false}) {
     final uri = browserAddress(url?.toString() ?? '');
     if (!mounted || uri == null) return;
-    setState(() {
-      if (current != uri) pageTitle = null;
+    if (current != uri) {
+      pageTitle = null;
       current = uri;
       widget.memory.lastAddress = uri;
-      if (record) widget.history.record(uri);
-    });
-    widget.onChanged();
+      widget.onChanged();
+    }
+    if (record) widget.history.record(uri);
     unawaited(updateNavigation());
   }
 
@@ -144,8 +166,10 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     lastWebPointer = null;
     restoredVideo = null;
     if (handoffToken != null) unawaited(dismissInline(restore: restore));
-    setState(discovered.clear);
-    widget.onChanged();
+    if (discovered.isNotEmpty) {
+      discovered.clear();
+      widget.onChanged();
+    }
   }
 
   Future<void> updateNavigation() async {
@@ -154,7 +178,9 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     final uri = current;
     if (browser == null || uri == null) return;
     try {
-      final snapshot = await browser.getCopyBackForwardList();
+      final snapshot = await browser.getCopyBackForwardList().timeout(
+        const Duration(seconds: 3),
+      );
       if (!mounted || request != historyRequest || current != uri) return;
       final urls = <Uri>[];
       var index = -1;
@@ -166,13 +192,15 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
         urls.add(address);
       }
       if (index >= 0 && urls[index] == uri) {
+        final back = canBack, forward = canForward, title = pageTitle;
         liveHistory.update(urls, index);
         pageTitle ??= items[snapshot!.currentIndex!].title;
+        if (back != canBack || forward != canForward || title != pageTitle) {
+          widget.onChanged();
+        }
       }
-      widget.onChanged();
     } catch (_) {
-      if (!mounted || request != historyRequest || current != uri) return;
-      widget.onChanged();
+      // Keep the last usable history snapshot while the WebView navigates.
     }
   }
 
@@ -236,7 +264,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
         final bounds = BrowserVideoBounds.decode(data['bounds']);
         if (bounds == null) {
           unawaited(dismissInline(resume: true));
-        } else {
+        } else if (bounds != inlineBounds) {
           setState(() => inlineBounds = bounds);
         }
       }
@@ -246,17 +274,21 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
         browserAddress(data['page'] is String ? data['page'] : '') != page) {
       return false;
     }
+    final pointer = lastWebPointer;
+    final canTakeOver =
+        widget.visible &&
+        !offering &&
+        !dismissing &&
+        handoffToken == null &&
+        pointer != null &&
+        DateTime.now().difference(pointer) <= const Duration(seconds: 8);
+    if ((data['kind'] == 'offer' || data['kind'] == 'activate') &&
+        !canTakeOver) {
+      return false;
+    }
     final message = BrowserVideoMessage.decode(args, page);
     if (message == null) return false;
     if (message.isActivation) {
-      final pointer = lastWebPointer;
-      if (!widget.visible ||
-          offering ||
-          handoffToken != null ||
-          pointer == null ||
-          DateTime.now().difference(pointer) > const Duration(seconds: 8)) {
-        return false;
-      }
       lastWebPointer = null;
       final videos = message.videos
           .where((video) => video.anchor != null)
@@ -275,25 +307,14 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       return true;
     }
     if (!message.offer) {
-      setState(() {
-        discovered
-          ..clear()
-          ..addEntries(
-            message.videos.map((video) => MapEntry(video.uri, video)),
-          );
-      });
-    }
-    widget.onChanged();
-    final pointer = lastWebPointer;
-    if (!message.offer ||
-        !widget.visible ||
-        offering ||
-        handoffToken != null ||
-        message.videos.isEmpty ||
-        pointer == null ||
-        DateTime.now().difference(pointer) > const Duration(seconds: 8)) {
+      final previousCount = discovered.length;
+      discovered
+        ..clear()
+        ..addEntries(message.videos.map((video) => MapEntry(video.uri, video)));
+      if (discovered.length != previousCount) widget.onChanged();
       return false;
     }
+    if (message.videos.isEmpty) return false;
     final first = message.videos.first;
     if (first.uri == restoredVideo || first.anchor == null) return false;
     lastWebPointer = null;
@@ -311,7 +332,9 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     List<String>? framePath,
     bool alternatives = false,
   }) async {
-    if (offering || handoffToken != null || videos.isEmpty) return false;
+    if (offering || dismissing || handoffToken != null || videos.isEmpty) {
+      return false;
+    }
     offering = true;
     final epoch = navigation;
     String? token;
@@ -436,7 +459,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
           seconds is num && seconds.isFinite && seconds > 0 && seconds < 864000
           ? Duration(milliseconds: (seconds * 1000).round())
           : Duration.zero;
-      await widget.onPlay(video, position);
+      await widget.onPlay(video, position).timeout(const Duration(seconds: 6));
       if (handoffToken != token) return false;
       completed = true;
       return true;
@@ -467,6 +490,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   Future<void> dismissInline({bool restore = true, bool resume = false}) async {
     final token = handoffToken;
     if (token == null) return;
+    dismissing = true;
     handoffToken = null;
     if (inlineUri != null && restore) restoredVideo = inlineUri;
     if (mounted) {
@@ -477,15 +501,27 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       });
     }
     widget.onChanged();
-    await widget.onStop();
-    if (restore) await restorePagePlayer(token, resume: resume);
+    var stopped = false;
+    try {
+      await widget.onStop().timeout(const Duration(seconds: 3));
+      stopped = true;
+    } catch (_) {
+      // Restore the website controls even when the decoder stalls, but don't
+      // start the website again unless native playback confirmed it stopped.
+    } finally {
+      if (restore) await restorePagePlayer(token, resume: resume && stopped);
+      dismissing = false;
+      if (mounted) widget.onChanged();
+    }
   }
 
   Future<void> restorePagePlayer(String token, {required bool resume}) async {
     try {
-      await controller?.evaluateJavascript(
-        source: 'window.__p4playerUnmount?.(${jsonEncode(token)}, $resume)',
-      );
+      await controller
+          ?.evaluateJavascript(
+            source: 'window.__p4playerUnmount?.(${jsonEncode(token)}, $resume)',
+          )
+          .timeout(const Duration(seconds: 2));
     } catch (_) {
       // Old documents disappear during navigation.
     }
@@ -641,13 +677,13 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       setState(() {
         pageTitle = null;
         error = null;
-        progress = 0;
+        _progress.value = 0;
       });
       updateAddress(url);
     },
     onLoadStop: (browser, url) async {
       if (!mounted) return;
-      setState(() => progress = 100);
+      _progress.value = 100;
       updateAddress(url, record: error == null);
       if (!widget.visible) unawaited(setPageVisibility(false));
       final saved = restoreScroll;
@@ -672,7 +708,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       }
     },
     onTitleChanged: (_, title) {
-      if (!mounted) return;
+      if (!mounted || pageTitle == title) return;
       pageTitle = title;
       widget.onChanged();
     },
@@ -683,12 +719,12 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       }
     },
     onProgressChanged: (_, value) {
-      if (mounted) setState(() => progress = value);
+      if (mounted) _progress.value = value;
     },
     onReceivedError: (_, request, errorInfo) {
       if (mounted && request.isForMainFrame == true) {
         setState(() {
-          progress = 100;
+          _progress.value = 100;
           error = 'Unable to open this page. Refresh or check the address.';
         });
       }
@@ -701,18 +737,24 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!widget.fullscreen && progress < 100)
-          if (MediaQuery.disableAnimationsOf(context))
-            FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: progress.clamp(0, 100) / 100,
-              child: SizedBox(
-                height: 2,
-                child: ColoredBox(color: AppPalette.of(context).accent),
-              ),
-            )
-          else
-            ProgressBar(value: progress.toDouble()),
+        if (!widget.fullscreen)
+          ValueListenableBuilder<int>(
+            valueListenable: _progress,
+            builder: (context, value, _) {
+              if (value >= 100) return const SizedBox.shrink();
+              if (!MediaQuery.disableAnimationsOf(context)) {
+                return ProgressBar(value: value.toDouble());
+              }
+              return FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: value.clamp(0, 100) / 100,
+                child: SizedBox(
+                  height: 2,
+                  child: ColoredBox(color: AppPalette.of(context).accent),
+                ),
+              );
+            },
+          ),
         if (!widget.fullscreen && handoffToken != null && inlineAnchor == null)
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),

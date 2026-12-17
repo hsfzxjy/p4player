@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -131,6 +132,7 @@ void main() {
       String? failedProbe;
       final browserKey = GlobalKey<EmbeddedBrowserState>();
       var returns = 0;
+      Completer<void>? stopGate;
       final history = BrowserHistory(preferences);
       final memory = BrowserPageMemory(Uri.parse('$root/home'));
       await tester.pumpWidget(
@@ -188,6 +190,7 @@ void main() {
                       },
                       onStop: () async {
                         returns++;
+                        await stopGate?.future;
                       },
                       inlinePlayer: const Text('Inline fixture playback'),
                     ),
@@ -251,6 +254,33 @@ void main() {
         })()''',
       );
       expect(original, isTrue);
+      final unchangedLayout = await state.controller!
+          .callAsyncJavaScript(
+            functionBody: """
+          const bridge = window.flutter_inappwebview;
+          const send = bridge.callHandler;
+          let reports = 0;
+          bridge.callHandler = function(name, payload, ...rest) {
+            if (payload?.kind === 'layout') reports++;
+            return send.call(this, name, payload, ...rest);
+          };
+          try {
+            for (let frame = 0; frame < 10; frame++) {
+              const item = document.createElement('span');
+              item.style.display = 'none';
+              document.body.append(item);
+              await new Promise(requestAnimationFrame);
+              item.remove();
+            }
+            await new Promise(requestAnimationFrame);
+            return reports;
+          } finally {
+            bridge.callHandler = send;
+          }
+        """,
+          )
+          .timeout(const Duration(seconds: 8));
+      expect(unchangedLayout?.value, 0);
       final overlay = find.byKey(const ValueKey('inline-browser-player'));
       final beforeScroll = tester.getTopLeft(overlay).dy;
       await browserKey.currentState!.controller!.evaluateJavascript(
@@ -261,6 +291,25 @@ void main() {
         () => tester.getTopLeft(overlay).dy < beforeScroll - 5,
         'inline player follows web scrolling',
       );
+
+      final stalled = stopGate = Completer<void>();
+      await state
+          .dismissInline(resume: true)
+          .timeout(const Duration(seconds: 7));
+      stalled.complete();
+      stopGate = null;
+      final restored = await state.controller!.evaluateJavascript(
+        source: r'''(() => {
+          const video = document.querySelector('video[title="Second fixture"]');
+          return !video.parentElement.inert && video.paused;
+        })()''',
+      );
+      expect(
+        restored,
+        isTrue,
+        reason: 'A stalled native stop cannot hide the website indefinitely',
+      );
+      expect(state.canPlayHere, isTrue);
 
       await go('/other');
       await waitFor(

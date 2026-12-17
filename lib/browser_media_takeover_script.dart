@@ -50,7 +50,12 @@ const browserMediaTakeoverScript = r'''
     lock.observer?.disconnect();
     for (const [frame, onLoad] of lock.frames) {
       frame.removeEventListener('load', onLoad);
-      if (frame.contentWindow) post(frame.contentWindow, 'release', token, {resume});
+      const child = frame.contentWindow;
+      if (child) {
+        const waiter = pendingLocks.get(child);
+        if (waiter?.token === token) waiter.finish({ok: false});
+        post(child, 'release', token, {resume});
+      }
     }
     for (const [media, state] of lock.states) {
       media.muted = state.muted;
@@ -95,9 +100,21 @@ const browserMediaTakeoverScript = r'''
       lock.frames.set(frame, onLoad);
       frame.addEventListener('load', onLoad);
     }
-    lock.observer = new MutationObserver(() => {
-      for (const item of domMedia(root)) suppress(item);
-      if (domFrames(root).some((frame) => !lock.frames.has(frame))) loseLock(lock);
+    lock.observer = new MutationObserver((records) => {
+      if (!records.some(({addedNodes, removedNodes}) =>
+          mediaTreeChanged(addedNodes, 'video,audio,iframe') ||
+          mediaTreeChanged(removedNodes, 'video,audio,iframe'))) return;
+      for (const [item, state] of lock.states) {
+        if (!root.contains(item)) {
+          lock.states.delete(item);
+          item.muted = state.muted;
+        }
+      }
+      for (const item of domMedia(root)) {
+        if (protectedVideo(item)) { loseLock(lock); return; }
+        suppress(item);
+      }
+      if (domFrames(root, framePath !== null).some((frame) => !lock.frames.has(frame))) loseLock(lock);
     });
     lock.observer.observe(root, {childList: true, subtree: true});
     const children = await Promise.all(frames.map((frame) => askFrame(frame, token, framePath, source)));
@@ -145,7 +162,8 @@ const browserMediaTakeoverScript = r'''
     observer = new ResizeObserver(scheduleLayout);
     observer.observe(element);
     if (document.body) observer.observe(document.body);
-    return {...layout(), position: mediaLock.position};
+    mounted.bounds = layout();
+    return {...mounted.bounds, position: mediaLock.position};
   };
 
   const takeoverMessage = (event, message) => {

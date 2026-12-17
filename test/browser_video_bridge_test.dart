@@ -60,6 +60,25 @@ void main() {
     },
   );
 
+  test('identical WebView layout reports compare equal', () {
+    final layout = {
+      'x': 10,
+      'y': 20,
+      'width': 300,
+      'height': 140,
+      'viewportWidth': 800,
+      'viewportHeight': 600,
+    };
+    expect(
+      BrowserVideoBounds.decode(layout),
+      BrowserVideoBounds.decode({...layout}),
+    );
+    expect(
+      BrowserVideoBounds.decode(layout),
+      isNot(BrowserVideoBounds.decode({...layout, 'y': 19})),
+    );
+  });
+
   test('manual activation identifies a target across frames', () {
     final page = Uri.parse('https://example.com/watch');
     final data = {

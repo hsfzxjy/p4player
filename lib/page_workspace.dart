@@ -322,13 +322,17 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     final state = memo.key.currentState;
     if (state == null || !mounted) return;
     if (state.current case final uri?) {
-      entry
-        ..address = uri
-        ..title = (state.pageTitle?.trim().isNotEmpty ?? false)
-            ? state.pageTitle!.trim()
-            : uri.host;
+      final title = state.pageTitle?.trim();
+      final nextTitle = title == null || title.isEmpty ? uri.host : title;
+      if (entry.address != uri || entry.title != nextTitle) {
+        entry
+          ..address = uri
+          ..title = nextTitle;
+        _refreshBrowserChrome();
+        return;
+      }
     }
-    _refreshBrowserChrome();
+    if (identical(nav.active.page, entry)) _refreshBrowserChrome();
   }
 
   void _refreshBrowserChrome() {

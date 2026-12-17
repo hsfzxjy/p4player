@@ -44,7 +44,7 @@ const browserVideoScript =
   const frameTag = 'p4player-inline-media';
   const validAnchor = (id) => typeof id === 'string' && /^media-\d{1,6}$/.test(id);
   let nextId = 0, nextGroup = 0, timer, lastReport = '', lastOffer = 0;
-  let activeVideo = null, activeUntil = 0;
+  let activeVideo = null, activeUntil = 0, discoveryRetries = [];
   let mounted = null, observer = null, raf = 0;
   let page = location.href, routeBegan = 0;
 
@@ -55,6 +55,7 @@ const browserVideoScript =
     all.clear();
     playlists.clear();
     configuredSources.length = 0;
+    stopDiscoveryRetries();
     protectedScopes.clear();
     activeVideo = null;
     activeUntil = 0;
@@ -169,12 +170,13 @@ const browserVideoScript =
       const code = script.textContent || '';
       if (code.length) scannedScripts.add(script);
       if (code.length > 524288) continue;
+      const protectedConfig = /(?:video|player|playback|sources)/i.test(code) &&
+        /(?:^|[\s,{])["']?drm["']?\s*:\s*(?:true\b|["']true["'])/i.test(code);
+      const hasMedia = /(?:m3u8|mpd|mp4|webm|m4v|mov|mkv|ogv)/i.test(code);
+      if (!protectedConfig && !hasMedia) continue;
       const element = scopeFor(script);
-      if (/(?:video|player|playback|sources)/i.test(code) &&
-          /(?:^|[\s,{])["']?drm["']?\s*:\s*(?:true\b|["']true["'])/i.test(code)) {
-        protectedScopes.add(element);
-      }
-      if (!/(?:m3u8|mpd|mp4|webm|m4v|mov|mkv|ogv)/i.test(code)) continue;
+      if (protectedConfig) protectedScopes.add(element);
+      if (!hasMedia) continue;
       const sourceArrays = /(?:^|[\s,{])["']?sources["']?\s*:\s*\[([\s\S]{1,12288}?)\]/gi;
       for (const group of code.matchAll(sourceArrays)) {
         const urls = [];
@@ -321,6 +323,10 @@ const browserVideoScript =
   };
 
   let backgrounded = false;
+  const stopDiscoveryRetries = () => {
+    for (const retry of discoveryRetries) clearTimeout(retry);
+    discoveryRetries = [];
+  };
   const played = (event) => {
     syncRoute();
     const video = event.target;
@@ -331,13 +337,16 @@ const browserVideoScript =
     }
     if (suppress(video) || !(video instanceof HTMLVideoElement) || protectedVideo(video)) return;
     if (!event.isTrusted || video.ended || !usable(video)) return;
+    const fresh = activeVideo !== video || Date.now() >= activeUntil;
     activeVideo = video;
     activeUntil = Date.now() + 8000;
     offerActive();
     schedule();
-    setTimeout(schedule, 600);
-    setTimeout(schedule, 1600);
-    setTimeout(schedule, 3600);
+    if (!fresh) return;
+    stopDiscoveryRetries();
+    discoveryRetries = [600, 1600, 3600].map((delay) => setTimeout(() => {
+      if (activeVideo === video && !video.paused && !backgrounded && !mounted) schedule();
+    }, delay));
   };
   const layout = () => {
     if (!mounted?.element.isConnected) return null;
@@ -351,7 +360,13 @@ const browserVideoScript =
     if (!mounted || raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
-      if (mounted) safely(bridge({kind: 'layout', anchor: mounted.id, bounds: layout()}));
+      if (!mounted) return;
+      const bounds = layout();
+      const previous = mounted.bounds;
+      if (bounds === previous ||
+          (bounds && previous && Object.keys(bounds).every((key) => bounds[key] === previous[key]))) return;
+      mounted.bounds = bounds;
+      safely(bridge({kind: 'layout', anchor: mounted.id, bounds}));
     });
   };
 
@@ -450,15 +465,38 @@ const browserVideoScript =
     }
   });
 
+  const mediaTreeChanged = (nodes, selector) => {
+    for (const node of nodes) {
+      if (node.nodeType === 1 && (node.matches(selector) || node.querySelector(selector))) return true;
+    }
+    return false;
+  };
   new MutationObserver((records) => {
-    scheduleLayout();
-    if (records.some((r) => r.type === 'childList' || !videoButtonHosts.has(r.target))) {
+    let layoutChanged = false, discoveryChanged = false;
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        if (videoButtonHosts.has(record.target)) continue;
+        layoutChanged = true;
+        if (record.attributeName === 'src' && record.target.matches('video,source,script,iframe')) {
+          discoveryChanged = true;
+        }
+      } else {
+        for (const nodes of [record.addedNodes, record.removedNodes]) {
+          if (!layoutChanged) {
+            for (const node of nodes) {
+              if (!videoButtonHosts.has(node)) { layoutChanged = true; break; }
+            }
+          }
+          if (!discoveryChanged && mediaTreeChanged(nodes, 'video,source,script,iframe')) discoveryChanged = true;
+        }
+      }
+      if (layoutChanged && discoveryChanged) break;
+    }
+    if (layoutChanged) {
+      scheduleLayout();
       scheduleVideoButtonLayout();
     }
-    if (records.some((r) => r.type === 'attributes' && r.attributeName === 'src' ||
-        [...r.addedNodes, ...r.removedNodes].some((n) => n.nodeType === 1 &&
-        (n.matches('video, source, script, iframe') ||
-         n.querySelector('video, source, script, iframe'))))) schedule();
+    if (discoveryChanged) schedule();
   }).observe(document, {
     subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'hidden', 'style', 'class'],
   });
@@ -466,17 +504,24 @@ const browserVideoScript =
   try {
     new PerformanceObserver((list) => {
       syncRoute();
-      let found = false;
+      let found = false, videos;
+      const bySource = new Map();
       for (const entry of list.getEntries()) {
         if (entry.startTime < routeBegan) continue;
-        const uri = urlFor(entry.name), type = entry.contentType || '';
+        const type = entry.contentType || '';
+        if (entry.initiatorType !== 'video' && !/mpegurl|dash\+xml/i.test(type) &&
+            !/\.(?:m3u8|mpd)(?:[?#]|$)/i.test(entry.name)) continue;
+        const uri = urlFor(entry.name);
         if (!uri) continue;
-        const isManifest = manifest.test(uri.pathname) || /mpegurl|dash\+xml/i.test(type);
-        if (!isManifest && entry.initiatorType !== 'video') continue;
-        const videos = [...document.querySelectorAll('video')].filter(usable);
-        const element = videos.find((video) => urlFor(video.currentSrc)?.href === uri.href) ||
-          (videos.length === 1 ? videos[0] : null);
-        if (remember(entry.name, '', type, false, element, 0)) found = true;
+        if (!videos) {
+          videos = [...document.querySelectorAll('video')].filter((video) => usable(video));
+          for (const video of videos) {
+            const source = urlFor(video.currentSrc)?.href;
+            if (source && !bySource.has(source)) bySource.set(source, video);
+          }
+        }
+        const element = bySource.get(uri.href) || (videos.length === 1 ? videos[0] : null);
+        if (remember(uri.href, '', type, false, element, 0)) found = true;
       }
       if (found) schedule();
     }).observe({type: 'resource', buffered: true});
@@ -497,6 +542,20 @@ class BrowserVideoBounds {
   });
 
   final double x, y, width, height, viewportWidth, viewportHeight;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BrowserVideoBounds &&
+      x == other.x &&
+      y == other.y &&
+      width == other.width &&
+      height == other.height &&
+      viewportWidth == other.viewportWidth &&
+      viewportHeight == other.viewportHeight;
+
+  @override
+  int get hashCode =>
+      Object.hash(x, y, width, height, viewportWidth, viewportHeight);
 
   static BrowserVideoBounds? decode(Object? input) {
     var value = input;
@@ -551,6 +610,7 @@ class BrowserVideoMessage {
   bool get isActivation => framePath != null;
 
   static final _anchor = RegExp(r'^media-\d{1,6}$');
+  static final _group = RegExp(r'^r\d{1,6}(?:-\d{1,6}){0,8}$');
 
   static BrowserVideoMessage? decode(List<dynamic> args, Uri page) {
     final payload = args.firstOrNull;
@@ -577,9 +637,7 @@ class BrowserVideoMessage {
         () => WebVideo(
           uri,
           page: page,
-          renditionGroup:
-              group is String &&
-                  RegExp(r'^r\d{1,6}(?:-\d{1,6}){0,8}$').hasMatch(group)
+          renditionGroup: group is String && _group.hasMatch(group)
               ? group
               : null,
           document: item['document'] is String
