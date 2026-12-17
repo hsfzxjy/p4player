@@ -2,66 +2,12 @@
 
 Check Git status and recent commits before editing.
 
-## Product goal and design decisions
+## Product and UX principles
 
-Web video players vary from site to site, and many are awkward to use.
-P4player should give users one familiar, customizable playback experience
-across as much of the web as it can reliably support.
-
-When requirements leave room for design judgment, use this goal to decide
-whether a feature is worth building and how to design it. Prefer changes
-that broaden reliable coverage, improve playback or controls, or remove
-friction across many sites. Give lower priority to features that do not
-advance that experience. Solve common problems at the mechanism level
-rather than adding site-specific shortcuts; validate across different
-player and page patterns.
-
-## UI and UX principles
-
-- **Pages first.** Tabs host web pages, local videos, and internal pages
-  such as Home, Settings, Favorites, and future playlists. Use `p4p://`
-  for internal pages and `file://` for local videos. Keep page types
-  extensible rather than treating them as a closed enum.
-- **Same behavior, platform-appropriate layout.** On Windows, put a
-  compact tab strip in the custom title bar, followed by the address row
-  and content. Put the new-tab and overflow controls after the last
-  visible tab, and leave room to drag the window. On Android, put the
-  address row at the top and Back, Forward, Tabs, Settings, and Home in
-  the bottom bar. Where platform capabilities differ, prove the behavior
-  on Windows first when needed, then bring Android to parity.
-- **Compact, not hidden.** Remove borders, dividers, arrowheads, and
-  spacing that do not convey information. Keep controls visibly
-  actionable and menus attached to their trigger row. Use a borderless
-  video icon with a count badge for Play Here and keep its picker compact.
-- **Make navigation predictable.** Select the whole address on focus.
-  On Android, show the page title when the field is idle and keep a
-  subtle editable-field cue. Number tab-list rows; show title and URL
-  on separate, non-wrapping lines. Put a dashed add-tab row at the end
-  and scroll the list at a bounded height. On Android, open the list
-  just above the bottom bar with square corners and full screen width.
-- **Take over playback in place.** Keep the user on the original page
-  and preserve the site's poster and pre-play choices. After a genuine
-  handoff, replace the site's playback controls with P4player's and
-  prevent simultaneous playback. Offer a manual action beside each
-  eligible video. Show only current-page candidates in Play Here.
-  For detected DRM, show a non-interactive `DRM` badge and leave the
-  original player alone. Do not present a skin over the website player
-  as successful takeover.
-- **Make playback responsive and customizable.** Use Bilibili as a
-  reference for keyboard, mouse, touch, and seeking behavior, not just
-  styling. Stream without waiting for the full download, support
-  seeking when the source allows it, show throughput while buffering,
-  and mark buffered ranges where available. On Android, match
-  fullscreen orientation to the video and support both landscape
-  directions for landscape video.
-- **Centralize settings.** Group existing and new settings by purpose
-  on both platforms. Use day mode by default and offer a persistent
-  night mode. Disabling animations must remove transitions, including
-  delays caused by showing or hiding playback controls.
-- **Keep state without keeping every resource alive.** Release inactive
-  tab resources as appropriate without closing tabs; restore the page
-  or playback position when possible. Keep the embedded WebView's
-  profile, cookies, cache, and history separate from other browsers.
+- **Unify playback.** P4player exists to make web video feel like it has one player. When the request leaves room for judgment, prioritize changes that bring more videos into the same reliable, customizable playback experience or make that experience easier to use.
+- **Preserve context.** Organize the app around pages. Let users watch where they found the video, move between pages without losing their place, and return to the original page experience when they stop. If takeover cannot work reliably, say so plainly and leave the site player usable.
+- **Keep the interface quiet and stable.** Make common actions easy to find without crowding the content. Temporary feedback should never shift the content or move the controls a user is about to touch.
+- **Keep behavior consistent, adapt the interaction.** Windows and Android should offer the same capabilities and predictable outcomes, with controls that suit mouse, keyboard, or touch. Make frequent actions immediate, choose sensible defaults, and let users tune the controls and motion that affect how playback feels.
 
 ## Tracking
 
