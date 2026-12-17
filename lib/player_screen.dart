@@ -240,9 +240,17 @@ class PagePlaybackState extends State<PagePlayback> {
         media.document ?? media.page,
         media.uri,
       );
+      final userAgent = handoff ? media.userAgent : null;
+      if (userAgent != null && player.platform is NativePlayer) {
+        await (player.platform as NativePlayer).setProperty(
+          'user-agent',
+          userAgent,
+        );
+        if (!current()) return false;
+      }
       await player.open(
         Media(
-          value,
+          (handoff ? media.dashTracks?.mpvSource : null) ?? value,
           start: start > Duration.zero ? start : null,
           httpHeaders: referer == null
               ? null

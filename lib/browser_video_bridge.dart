@@ -66,13 +66,14 @@ const browserVideoScript =
     lastOffer = 0;
   };
 
+  const browserUserAgent = navigator.userAgent;
   const bridge = (payload) => {
     if (window !== window.top) {
       if (payload.kind !== 'layout') window.parent.postMessage({[frameTag]: payload}, '*');
       return Promise.resolve(false);
     }
     const send = window.flutter_inappwebview?.callHandler;
-    return send ? send.call(window.flutter_inappwebview, 'p4playerVideo', {...payload, page}) : null;
+    return send ? send.call(window.flutter_inappwebview, 'p4playerVideo', {...payload, page, userAgent: browserUserAgent}) : null;
   };
   const safely = (result) => { if (result) Promise.resolve(result).catch(() => {}); };
 
@@ -463,7 +464,9 @@ const browserVideoScript =
       const group = typeof item.renditionGroup === 'string' &&
         /^r\d{1,6}(?:-\d{1,6}){0,8}$/.test(item.renditionGroup)
         ? item.renditionGroup + '-' + anchorFor(iframe).slice(6) : '';
-      return remember(item.url, item.title, '', true, iframe, 2, verifiedDocument, group);
+      const entry = remember(item.url, item.title, '', true, iframe, 2, verifiedDocument, group);
+      if (entry && item.dashTracks) entry.dashTracks = item.dashTracks;
+      return entry;
     }).filter(Boolean);
     schedule();
     if (message.kind === 'activate') {
@@ -658,6 +661,14 @@ class BrowserVideoMessage {
             !path.every((id) => id is String && _anchor.hasMatch(id)))) {
       return null;
     }
+    final rawAgent = payload['userAgent'];
+    final userAgent =
+        rawAgent is String &&
+            rawAgent.isNotEmpty &&
+            rawAgent.length <= 512 &&
+            rawAgent.codeUnits.every((code) => code >= 32 && code <= 126)
+        ? rawAgent
+        : null;
     final found = <Uri, WebVideo>{};
     for (final item in (payload['items'] as List).take(64)) {
       if (item is! Map || item['url'] is! String) continue;
@@ -671,6 +682,8 @@ class BrowserVideoMessage {
         () => WebVideo(
           uri,
           page: page,
+          userAgent: userAgent,
+          dashTracks: BrowserDashTracks.decode(item['dashTracks'], uri),
           renditionGroup: group is String && _group.hasMatch(group)
               ? group
               : null,

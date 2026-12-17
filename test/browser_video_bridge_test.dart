@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/browser_history.dart';
 import 'package:p4player/browser_video_bridge.dart';
+import 'package:p4player/web_video_resolver.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -59,6 +60,50 @@ void main() {
       );
     },
   );
+
+  test('validates browser context and paired DASH URLs', () {
+    final page = Uri.parse('https://page.example/watch');
+    const agent = 'Mozilla/5.0 Example Browser';
+    const manifest = 'https://cdn.example/manifest';
+    const video = 'https://cdn.example/v?x=1;more';
+    const audio = 'https://cdn.example/a?x=2';
+    final item = {
+      'url': manifest,
+      'dashTracks': {'video': video, 'audio': audio},
+    };
+    WebVideo decode(Map<String, dynamic> item, String ua) =>
+        BrowserVideoMessage.decode([
+          {
+            'kind': 'report',
+            'items': [item],
+            'userAgent': ua,
+          },
+        ], page)!.videos.single;
+
+    final media = decode(item, agent);
+    expect(media.uri.toString(), manifest);
+    expect(media.userAgent, agent);
+    expect(
+      media.dashTracks!.mpvSource,
+      'edl://%30%$video;!new_stream;%25%$audio',
+    );
+    expect(decode(item, 'Bad\r\nCookie: value').userAgent, isNull);
+    for (final invalid in [
+      'http://cdn.example/a',
+      'https://different.example/a',
+      'file:///private',
+      'https://user:secret@cdn.example/a',
+      manifest,
+    ]) {
+      expect(
+        decode({
+          ...item,
+          'dashTracks': {'video': video, 'audio': invalid},
+        }, agent).dashTracks,
+        isNull,
+      );
+    }
+  });
 
   test('identical WebView layout reports compare equal', () {
     final layout = {

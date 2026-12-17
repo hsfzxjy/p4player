@@ -27,6 +27,48 @@ String? _mediaFormat(Uri uri) {
 
 bool hasVideoFileExtension(Uri uri) => _mediaFormat(uri) != null;
 
+class BrowserDashTracks {
+  const BrowserDashTracks(this.video, this.audio);
+
+  final Uri video, audio;
+
+  static BrowserDashTracks? decode(Object? value, Uri manifest) {
+    if (value is! Map || manifest.scheme != 'https') return null;
+    Uri? track(Object? raw) {
+      if (raw is! String || raw.length > 8192) return null;
+      final uri = Uri.tryParse(raw);
+      return uri != null &&
+              uri.scheme == 'https' &&
+              uri.hasAuthority &&
+              uri.userInfo.isEmpty &&
+              uri.origin == manifest.origin &&
+              !uri.hasFragment
+          ? uri
+          : null;
+    }
+
+    final video = track(value['video']);
+    final audio = track(value['audio']);
+    if (video == null ||
+        audio == null ||
+        video == audio ||
+        video == manifest ||
+        audio == manifest) {
+      return null;
+    }
+    return BrowserDashTracks(video, audio);
+  }
+
+  String get mpvSource {
+    String item(Uri uri) {
+      final url = uri.toString();
+      return '%${utf8.encode(url).length}%$url';
+    }
+
+    return 'edl://${item(video)};!new_stream;${item(audio)}';
+  }
+}
+
 class WebVideo {
   const WebVideo(
     this.uri, {
@@ -36,11 +78,14 @@ class WebVideo {
     this.anchor,
     this.document,
     this.renditionGroup,
+    this.userAgent,
+    this.dashTracks,
   });
 
   final Uri uri;
   final Uri? page, document;
-  final String? title;
+  final String? title, userAgent;
+  final BrowserDashTracks? dashTracks;
   final String? format, anchor, renditionGroup;
 
   String get label {

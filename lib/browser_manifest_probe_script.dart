@@ -12,7 +12,57 @@ const browserManifestProbeScript = r'''
     return true;
   };
 
-  const isPublicDashManifest = async (url) => {
+  // A static single-period SegmentBase track is a complete, seekable file.
+  // Keep ordinary DASH (templates/lists and live streams) on the normal path.
+  const singleFileDashTracks = (manifest, url) => {
+    const children = (node, name) => [...node.children].filter((n) => n.localName === name);
+    const periods = children(manifest, 'Period');
+    if (manifest.getAttribute('type') !== 'static' || periods.length !== 1 ||
+        !['', 'PT0S'].includes(periods[0].getAttribute('start') || '')) return null;
+    const origin = new URL(url).origin;
+    const tracks = {video: [], audio: []};
+    for (const set of children(periods[0], 'AdaptationSet')) {
+      for (const rep of children(set, 'Representation')) {
+        const nodes = [manifest, periods[0], set, rep];
+        if (nodes.some((n) => children(n, 'SegmentTemplate').length ||
+            children(n, 'SegmentList').length || n.getAttribute('xml:base'))) continue;
+        const type = rep.getAttribute('mimeType') || set.getAttribute('mimeType');
+        if (type !== 'video/mp4' && type !== 'audio/mp4') continue;
+        const video = type === 'video/mp4';
+        const codecs = rep.getAttribute('codecs') || set.getAttribute('codecs') || '';
+        if (!(video ? /^avc[13]\./i : /^mp4a\./i).test(codecs)) continue;
+        const base = children(rep, 'SegmentBase')[0];
+        if (!base || base.getAttribute('presentationTimeOffset') > 0 ||
+            !/^\d+-\d+$/.test(base.getAttribute('indexRange') || '') ||
+            children(base, 'Initialization').some((n) => n.hasAttribute('sourceURL'))) continue;
+        let target = new URL(url);
+        let valid = true;
+        for (const n of nodes) {
+          const urls = children(n, 'BaseURL');
+          if (urls.length > 1 || (n === rep && urls.length !== 1)) { valid = false; break; }
+          if (urls.length) {
+            try { target = new URL(urls[0].textContent.trim(), target); }
+            catch (_) { valid = false; break; }
+          }
+          if (target.origin !== origin || target.username || target.password) { valid = false; break; }
+        }
+        if (!valid || target.href === url || target.href.length > 8192) continue;
+        target.hash = '';
+        const height = Number(rep.getAttribute('height')) || 0;
+        const bandwidth = Number(rep.getAttribute('bandwidth')) || 0;
+        (video ? tracks.video : tracks.audio).push({url: target.href, height, bandwidth});
+      }
+    }
+    if (!tracks.video.length || !tracks.audio.length) return null;
+    // Prefer a moderate resolution for the first frame, without downloading a file.
+    const moderate = tracks.video.filter((track) => track.height > 0 && track.height <= 720);
+    const video = moderate.length
+      ? moderate.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth)[0]
+      : tracks.video.sort((a, b) => a.bandwidth - b.bandwidth)[0];
+    return {video: video.url, audio: tracks.audio[0].url};
+  };
+
+  const publicDashManifest = async (url) => {
     const limit = 256 * 1024;
     const response = await fetch(url, {
       credentials:'omit', cache:'force-cache', signal:AbortSignal.timeout(3500),
@@ -31,9 +81,10 @@ const browserManifestProbeScript = r'''
       }
       if (/<!DOCTYPE/i.test(text)) return false;
       const parsed = new DOMParser().parseFromString(text, 'application/xml');
-      return parsed.documentElement?.localName === 'MPD' &&
-        !parsed.getElementsByTagNameNS('*', 'ContentProtection').length &&
-        !parsed.getElementsByTagName('parsererror').length;
+      if (parsed.documentElement?.localName !== 'MPD' ||
+          parsed.getElementsByTagNameNS('*', 'ContentProtection').length ||
+          parsed.getElementsByTagName('parsererror').length) return false;
+      return {tracks: response.url === url ? singleFileDashTracks(parsed.documentElement, url) : null};
     } finally {
       await reader.cancel().catch(() => {});
     }
@@ -50,11 +101,12 @@ const browserManifestProbeScript = r'''
     const [url] = candidate, epoch = routeBegan, blob = video.currentSrc;
     xmlResources.set(url, true);
     manifestProbeRunning = true;
-    isPublicDashManifest(url).then((ok) => {
+    publicDashManifest(url).then((manifest) => {
       syncRoute();
-      if (ok && epoch === routeBegan && video.isConnected &&
+      if (manifest && epoch === routeBegan && video.isConnected &&
           video.currentSrc === blob && !protectedVideo(video)) {
-        remember(url, '', 'application/dash+xml', true, video, 2);
+        const item = remember(url, '', 'application/dash+xml', true, video, 2);
+        if (item && manifest.tracks) item.dashTracks = manifest.tracks;
       }
     }).catch(() => {}).finally(() => {
       manifestProbeRunning = false;
