@@ -96,3 +96,9 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# The window manager is called only on Windows.
+hooks:
+  user_defines:
+    cnativeapi:
+      skip_platforms: [android]
