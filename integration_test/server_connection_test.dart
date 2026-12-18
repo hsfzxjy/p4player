@@ -95,7 +95,6 @@ void main() {
     expect(
       [
         origin,
-        caB64,
         pairingB64,
         operatorInvite,
         fixturePlatform,
@@ -135,8 +134,8 @@ void main() {
     MediaKit.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     final settings = AppSettings(await SharedPreferences.getInstance());
-    final tls = SecurityContext(withTrustedRoots: false);
-    tls.setTrustedCertificatesBytes(base64Decode(caB64));
+    final tls = SecurityContext(withTrustedRoots: caB64.isEmpty);
+    if (caB64.isNotEmpty) tls.setTrustedCertificatesBytes(base64Decode(caB64));
     final http = HttpClient(context: tls)..findProxy = (_) => 'DIRECT';
     final protocol = ConnectionProtocol(
       transport: HttpsConnectionTransport(client: http),

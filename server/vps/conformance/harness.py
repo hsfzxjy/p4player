@@ -10,6 +10,7 @@ import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -135,7 +136,7 @@ class Node:
             headers["Authorization"] = "Bearer " + bearer
         if extra_headers:
             headers.update(extra_headers)
-        connection = http.client.HTTPSConnection("127.0.0.1", self.port, timeout=timeout, context=self.context)
+        connection = http.client.HTTPSConnection(urlsplit(self.origin).hostname, self.port, timeout=timeout, context=self.context)
         try:
             connection.request("POST", route, body=request, headers=headers)
             raw = connection.getresponse()

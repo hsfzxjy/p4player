@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import copy
+import hashlib
 import uuid
 from dataclasses import dataclass, field
 
@@ -51,8 +53,17 @@ class Library:
         })
         assert challenge.get("destination_origin") == node.origin
         assert challenge["tenant_id"] == self.scope["tenant_id"] and challenge["library_id"] == self.scope["library_id"]
-        node_id, node_key = scoped_node_key(node.node_key.read_bytes(), self.scope["tenant_id"])
-        assert challenge["destination_node_id"] == node_id and challenge["destination_node_key"] == public_key(node_key)
+        if node.node_key is not None:
+            node_id, node_key = scoped_node_key(node.node_key.read_bytes(), self.scope["tenant_id"])
+            assert challenge["destination_node_id"] == node_id and challenge["destination_node_key"] == public_key(node_key)
+        else:
+            # The selected endpoint is authenticated by HTTPS. Check that its
+            # advertised key matches the ID that the new owner will sign.
+            advertised = challenge["destination_node_key"]
+            key = base64.urlsafe_b64decode(advertised + "=")
+            assert len(key) == 32 and b64url(key) == advertised
+            node_id = "p4n1_" + b64url(hashlib.sha256(key).digest())
+            assert challenge["destination_node_id"] == node_id
         member = {"node_id": node_id, "url": node.origin, "key": challenge["destination_node_key"]}
         self.nodes[node.origin] = member
         extras = {}

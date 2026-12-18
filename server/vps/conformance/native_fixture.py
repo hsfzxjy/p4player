@@ -12,8 +12,8 @@ from threading import Event
 
 from contract import Contract
 from harness import Node, PKI
-from library import Device, uid
-from scenarios import applied, bootstrap, op
+from library import Device, Library, uid
+from scenarios import applied, op
 from wire import digest, public_key, sign
 
 PLATFORMS = ("windows", "android")
@@ -27,6 +27,47 @@ def define_file(path: Path, values: dict):
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as output:
         json.dump(values, output, ensure_ascii=False)
+
+
+def provision(node: Node, invitations: dict[str, str], defines_dir: Path, ca: Path | None) -> list[Path]:
+    """Seed only a new synthetic tenant; never read or modify an existing library."""
+    lib = Library("flutter-vps")
+    lib.enter(node, invitations["seed"])
+    lib.call(node, "/v1/capabilities", {})
+    assert lib.charter and lib.current
+    delegation = {"charter_digest": digest("charter-id", lib.charter), "key_version": "1", "key": public_key(lib.owner_key)}
+    delegation["signature"] = sign(lib.genesis_key, "owner-delegation", lib.scope, {"role": "genesis"}, delegation)
+    applied(lib, node, [
+        op("video.upsert", VIDEO, "flutter-vps/seed", title=TITLE, page_url=PAGE),
+        op("favorite.add", VIDEO, "flutter-vps/favorite", generation="flutter-native-seed"),
+        op("context.add", VIDEO, "flutter-vps/context", passage_id="fixture", text=CONTEXT, origin="user"),
+        op("playback_source.set", VIDEO, "flutter-vps/playback", source={
+            "source_id": "fixture-page", "revision_id": "fixture-page-v1", "parents": [],
+            "kind": "web_page", "url": PAGE,
+        }),
+    ])
+    filenames = []
+    try:
+        for platform in PLATFORMS:
+            secret = lib.issue_pairing_secret(node, Device(f"flutter-vps/{platform}"), lifetime_seconds=14 * 60)
+            path = defines_dir / (platform + ".json")
+            define_file(path, {
+                "P4PLAYER_VPS_ORIGIN": node.origin,
+                "P4PLAYER_VPS_CA_B64": base64.b64encode(ca.read_bytes()).decode("ascii") if ca else "",
+                "P4PLAYER_VPS_PAIRING_B64": base64.b64encode(json.dumps({
+                    "version": 1, "origin": node.origin, "invitation": secret,
+                    "charter": lib.charter, "owner_delegations": [delegation], "federation": lib.current,
+                }, separators=(",", ":")).encode()).decode("ascii"),
+                "P4PLAYER_VPS_OPERATOR_INVITE": invitations[platform],
+                "P4PLAYER_VPS_PLATFORM": platform,
+            })
+            filenames.append(path)
+    except BaseException:
+        for path in filenames:
+            path.unlink(missing_ok=True)
+        raise
+    return filenames
+
 
 
 def main() -> None:
@@ -45,33 +86,9 @@ def main() -> None:
         base = Path(tmp)
         try:
             node = Node(args.binary.resolve(), base, "native-vps", PKI(base), Contract())
-            operator_invites = {platform: node.invite("new_tenant") for platform in PLATFORMS}
-            lib = bootstrap(node, "flutter-vps")
-            delegation = {"charter_digest": digest("charter-id", lib.charter), "key_version": "1", "key": public_key(lib.owner_key)}
-            delegation["signature"] = sign(lib.genesis_key, "owner-delegation", lib.scope, {"role": "genesis"}, delegation)
-            applied(lib, node, [
-                op("video.upsert", VIDEO, "flutter-vps/seed", title=TITLE, page_url=PAGE),
-                op("favorite.add", VIDEO, "flutter-vps/favorite", generation="flutter-native-seed"),
-                op("context.add", VIDEO, "flutter-vps/context", passage_id="fixture", text=CONTEXT, origin="user"),
-                op("playback_source.set", VIDEO, "flutter-vps/playback", source={
-                    "source_id": "fixture-page", "revision_id": "fixture-page-v1", "parents": [],
-                    "kind": "web_page", "url": PAGE,
-                }),
-            ])
-            for platform in PLATFORMS:
-                secret = lib.issue_pairing_secret(node, Device(f"flutter-vps/{platform}"), lifetime_seconds=14 * 60)
-                path = args.defines_dir / (platform + ".json")
-                define_file(path, {
-                    "P4PLAYER_VPS_ORIGIN": node.origin,
-                    "P4PLAYER_VPS_CA_B64": base64.b64encode(node.ca.read_bytes()).decode("ascii"),
-                    "P4PLAYER_VPS_PAIRING_B64": base64.b64encode(json.dumps({
-                        "version": 1, "origin": node.origin, "invitation": secret,
-                        "charter": lib.charter, "owner_delegations": [delegation], "federation": lib.current,
-                    }, separators=(",", ":")).encode()).decode("ascii"),
-                    "P4PLAYER_VPS_OPERATOR_INVITE": operator_invites[platform],
-                    "P4PLAYER_VPS_PLATFORM": platform,
-                })
-                filenames.append(path)
+            invitations = {name: node.invite("new_tenant") for name in ("seed", *PLATFORMS)}
+            node.start()
+            filenames = provision(node, invitations, args.defines_dir, node.ca)
             print(f"Native VPS test fixture ready on loopback:{node.port}", flush=True)
             print("Dart defines are short-lived private test credentials. Do not commit them.", flush=True)
             while not stopped.wait(1.0):
