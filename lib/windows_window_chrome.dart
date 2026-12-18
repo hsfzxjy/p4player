@@ -70,12 +70,13 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
                 height: compactDesktopChromeHeight(context),
                 child: Row(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      child: Icon(
-                        system.FluentIcons.play_circle_16_regular,
-                        color: palette.accent,
-                        size: 17,
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 7),
+                      child: Image(
+                        image: AssetImage('assets/branding/titlebar.png'),
+                        width: 16,
+                        height: 16,
+                        semanticLabel: 'P4Player',
                       ),
                     ),
                     Expanded(child: widget.header),

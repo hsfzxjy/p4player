@@ -1,5 +1,7 @@
 # P4Player
 
+<img src="docs/branding/p4player.png" alt="P4Player logo" width="128" height="128" />
+
 P4Player is a personal video player for Windows and Android. Its first playable build focuses on responsive playback controls inspired by Bilibili. It uses Flutter, `media_kit`, and `fluent_ui`.
 
 ## Pages and tabs
