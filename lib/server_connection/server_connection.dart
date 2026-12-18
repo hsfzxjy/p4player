@@ -1,0 +1,321 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import '../favorites.dart';
+import '../video_details.dart';
+import 'connection_profile.dart';
+import 'connection_protocol.dart';
+import 'connection_session.dart';
+import 'connection_storage.dart';
+import 'favorite_sync.dart';
+import 'sync_engine.dart';
+import 'sync_records.dart';
+
+class ServerSearchPage {
+  const ServerSearchPage(this.hits, this.cursor, this.replica);
+  final List<RemoteFavorite> hits;
+  final String? cursor;
+  final bool replica;
+}
+
+class ServerConnection extends ChangeNotifier {
+  ServerConnection(
+    this.favorites, {
+    ConnectionProtocol? protocol,
+    ConnectionStorage? storage,
+  }) : session = ConnectionSession(
+         protocol ?? ConnectionProtocol(),
+         storage ?? const LocalConnectionStorage(),
+       ) {
+    favorites.addListener(_changed);
+    ready = _restore();
+  }
+
+  final FavoriteStore favorites;
+  final ConnectionSession session;
+  late final Future<void> ready;
+  FavoriteSync? _favorites;
+  bool loading = true, busy = false, _disposed = false;
+  String? message;
+  bool hasError = false;
+  DateTime? lastSynced;
+  WireObject? _replicaGrant;
+
+  bool get connected => session.available;
+  bool get hasProfile => session.profile != null;
+  bool get isOwner => session.profile?.ownerSeed != null;
+  Uri? get origin => hasProfile ? session.origin : null;
+  int get pending => _favorites?.engine.pending.length ?? 0;
+  int get rejected => _favorites?.engine.rejected.length ?? 0;
+  List<VideoRecord> get items =>
+      _favorites?.visible(favorites.items) ?? favorites.items;
+
+  String? serverIdForCard(VideoRecord video) =>
+      _favorites?.serverIdForCard(video) ?? serverVideoId(video.source);
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    favorites.removeListener(_changed);
+    super.dispose();
+  }
+
+  Future<void> _restore() async {
+    try {
+      await session.restore();
+      await _openCache();
+    } catch (error) {
+      hasError = true;
+      message = describeServerError(error);
+    } finally {
+      loading = false;
+      _changed();
+    }
+  }
+
+  Future<void> _openCache() async {
+    final current = session.profile;
+    if (current == null) return;
+    final scope = current.cacheScope;
+    _favorites = null;
+    _replicaGrant = null;
+    lastSynced = null;
+    final raw = await session.storage.readCache(scope);
+    _favorites = FavoriteSync(
+      SyncEngine(
+        call: (path, body) {
+          if (session.profile?.cacheScope != scope) {
+            throw StateError('Sync cache belongs to another device.');
+          }
+          return session.request(path, body);
+        },
+        initialState: raw == null
+            ? null
+            : requireConnectionObject(jsonDecode(raw)),
+        save: (state) => session.storage.writeCache(scope, jsonEncode(state)),
+        errorCode: (error) =>
+            error is ConnectionProtocolException ? error.code : null,
+      ),
+    );
+  }
+
+  Future<bool> _run(Future<void> Function() task) async {
+    await ready;
+    if (busy || _disposed) return false;
+    busy = true;
+    hasError = false;
+    message = null;
+    _changed();
+    try {
+      await task();
+      return true;
+    } catch (error) {
+      hasError = true;
+      message = describeServerError(error);
+      return false;
+    } finally {
+      busy = false;
+      _changed();
+    }
+  }
+
+  Future<bool> create(String url, String invite) => _run(() async {
+    await session.create(connectionOrigin(Uri.parse(url.trim())), invite);
+    await _openCache();
+    message = 'Server connected.';
+  });
+
+  Future<bool> pair(String code) => _run(() async {
+    final previous = session.profile;
+    final retained = pending + rejected;
+    await session.pair(DevicePairingCode.parse(code.trim()));
+    await _openCache();
+    message = previous != null && retained > 0
+        ? 'Device paired again. $retained previous changes were retained locally and were not replayed.'
+        : 'Server connected.';
+  });
+
+  Future<void> setPaused(bool value) => _run(() async {
+    await session.pause(value);
+    _replicaGrant = null;
+  });
+
+  Future<String?> pairingCode() async {
+    String? code;
+    await _run(() async {
+      code = await session.createDeviceCode();
+    });
+    return code;
+  }
+
+  Future<bool> sync() => _run(() async {
+    final sync = _favorites;
+    if (!connected || sync == null) {
+      throw StateError('Server cache is unavailable.');
+    }
+    final skipped = await sync.stageLocal(favorites.items);
+    await sync.engine.sync();
+    await sync.reconcile();
+    lastSynced = DateTime.now();
+    message = sync.engine.rejected.isNotEmpty
+        ? 'Synced with ${sync.engine.rejected.length} rejected changes. Local copies are kept.'
+        : skipped > 0
+        ? 'Synced. $skipped favorites have no shareable playback link and stayed on this device.'
+        : 'Favorites synced.';
+    hasError = sync.engine.rejected.isNotEmpty;
+  });
+
+  void removeFavorite(String source) {
+    final id = serverVideoId(source);
+    if (id == null) {
+      favorites.remove(source);
+      return;
+    }
+    unawaited(
+      _run(() async {
+        final sync = _favorites;
+        if (sync == null) return;
+        await sync.stageRemoteRemoval(id);
+        message = 'Removal queued. Sync favorites to send it.';
+      }),
+    );
+  }
+
+  Future<ServerSearchPage> search(
+    String query, {
+    String? cursor,
+    bool replica = false,
+  }) async {
+    await ready;
+    final normalized = query.trim();
+    if (!connected || normalized.isEmpty || normalized.runes.length > 256) {
+      throw const FormatException(
+        'Search must be 1–256 characters with a server connected.',
+      );
+    }
+    final body = <String, Object?>{
+      'query': normalized,
+      'limit': 24,
+      'cursor': ?cursor,
+    };
+    WireObject result;
+    if (replica) {
+      result = await _replicaSearch(body);
+    } else {
+      try {
+        result = await session.request('/v1/search', body);
+      } on ConnectionProtocolException catch (error) {
+        if (cursor != null ||
+            !const {
+                  'server_unreachable',
+                  'request_timed_out',
+                  'authority_unavailable',
+                }.contains(error.code) &&
+                error.status != 503) {
+          rethrow;
+        }
+        result = await _replicaSearch(body);
+      }
+    }
+    final coverage = requireConnectionObject(result['coverage'])['kind'];
+    if (coverage != 'complete' && coverage != 'replica') {
+      throw const FormatException('Unknown coverage.');
+    }
+    if (coverage == 'complete') {
+      _replicaGrant = result['replica_search_grant'] is Map
+          ? requireConnectionObject(result['replica_search_grant'])
+          : null;
+    }
+    return ServerSearchPage(
+      [
+        for (final hit in requireConnectionObjects(result['hits']))
+          ?RemoteFavorite.tryParse({...hit, 'contexts': hit['matches']}),
+      ],
+      result['next_cursor'] as String?,
+      coverage == 'replica',
+    );
+  }
+
+  Future<WireObject> _replicaSearch(WireObject body) async {
+    final current = session.profile;
+    final grant = _replicaGrant;
+    if (!connected || current == null || grant == null) {
+      throw const ConnectionProtocolException('authority_unavailable');
+    }
+    final verified = await session.protocol.verifyReplicaSearchGrant(
+      federation: current.federation,
+      deviceId: current.deviceId,
+      grant: grant,
+    );
+    if (verified.collectionId != null) {
+      throw const ConnectionProtocolException('authority_unavailable');
+    }
+    for (final member in requireConnectionObjects(
+      current.manifest['members'],
+    )) {
+      if (!verified.readerNodeIds.contains(member['node_id']) ||
+          member['node_id'] == current.manifest['writer_node_id']) {
+        continue;
+      }
+      try {
+        final response = await session.protocol.request(
+          Uri.parse(requireConnectionString(member['url'])),
+          '/v1/search',
+          body,
+          federation: current.federation,
+          bearer: verified.token,
+        );
+        if (verified.acceptsCoverage(response['coverage'])) {
+          return response;
+        }
+      } on ConnectionProtocolException {
+        // This node cannot serve the pinned grant. Never try a normal write.
+      }
+    }
+    throw const ConnectionProtocolException('authority_unavailable');
+  }
+
+  Future<RemoteFavorite?> details(String id) async {
+    final cached = _favorites?.cached(id);
+    if (cached != null) return cached;
+    final result = await session.request('/v1/videos/get', {
+      'video_ids': [id],
+    });
+    final matches = requireConnectionObjects(result['results']);
+    if (matches.length != 1 || matches.single['requested_id'] != id) {
+      throw const FormatException('Unexpected lookup response.');
+    }
+    return RemoteFavorite.tryParse(matches.single['video']);
+  }
+}
+
+String describeServerError(Object error) {
+  if (error is ConnectionProtocolException) {
+    return switch (error.code) {
+      'invalid_https_origin' =>
+        'Enter the server’s HTTPS origin without a path.',
+      'tls_validation_failed' =>
+        'The server’s HTTPS certificate could not be verified.',
+      'node_pin_mismatch' || 'unpinned_server' || 'manifest_untrusted' =>
+        'The server identity did not match the paired library.',
+      'manifest_stale' || 'federation_changed' || 'not_a_member' => 'The server’s membership changed. If no trusted member is reachable, pair again.',
+      'authority_unavailable' || 'server_unreachable' || 'request_timed_out' => 'The server is unavailable. Local favorites and queued changes are kept.',
+      'federation_locked' =>
+        'The server is temporarily read-only during maintenance.',
+      'cursor_stale' => 'The server results changed. Run the search again.',
+      'invalid_credential' || 'invalid_token' || 'device_revoked' =>
+        'The invitation or device authorization is invalid or expired.',
+      _ => 'Server request failed (${error.code}).',
+    };
+  }
+  if (error is FormatException) {
+    return 'Invalid pairing code, address, or server response.';
+  }
+  return 'Could not load or save the server connection.';
+}

@@ -16,6 +16,11 @@ import 'app_theme.dart';
 import 'app_text_size.dart';
 import 'player_screen.dart';
 import 'settings_page.dart';
+import 'server_connection/connection_protocol.dart';
+import 'server_connection/connection_storage.dart';
+import 'server_connection/favorite_sync.dart';
+import 'server_connection/server_connection.dart';
+import 'server_connection/sync_records.dart';
 import 'web_video_resolver.dart';
 import 'windows_window_chrome.dart';
 import 'workspace_address_bar.dart';
@@ -56,11 +61,15 @@ class PageWorkspace extends StatefulWidget {
     required this.settings,
     this.desktopWindow,
     this.initialAddress,
+    this.serverProtocol,
+    this.serverStorage,
   });
 
   final AppSettings settings;
   final Window? desktopWindow;
   final String? initialAddress;
+  final ConnectionProtocol? serverProtocol;
+  final ConnectionStorage? serverStorage;
 
   @override
   State<PageWorkspace> createState() => _PageWorkspaceState();
@@ -68,6 +77,11 @@ class PageWorkspace extends StatefulWidget {
 
 class _PageWorkspaceState extends State<PageWorkspace> {
   late final favorites = FavoriteStore(widget.settings.preferences);
+  late final connection = ServerConnection(
+    favorites,
+    protocol: widget.serverProtocol,
+    storage: widget.serverStorage ?? MemoryConnectionStorage(),
+  );
   late final history = BrowserHistory(widget.settings.preferences);
   final addressFocus = FocusNode();
   final rootFocus = FocusNode();
@@ -80,6 +94,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   @override
   void initState() {
     super.initState();
+    unawaited(connection.ready);
     final initial = widget.initialAddress == null
         ? null
         : workspaceAddress(widget.initialAddress!);
@@ -99,17 +114,20 @@ class _PageWorkspaceState extends State<PageWorkspace> {
           PageDefinition(
             matches: (uri) => _internal(uri, settingsAddress),
             title: (_) => 'Settings',
-            build: (_, _) => SettingsPage(settings: widget.settings),
+            build: (_, _) =>
+                SettingsPage(settings: widget.settings, connection: connection),
           ),
           PageDefinition(
             matches: (uri) => _internal(uri, favoritesAddress),
             title: (_) => 'Favorites',
             build: (_, _) => ListenableBuilder(
-              listenable: favorites,
+              listenable: connection,
               builder: (_, _) => FavoritesPanel(
-                items: favorites.items,
+                items: connection.items,
                 onOpen: _openFavorite,
-                onRemove: favorites.remove,
+                onRemove: connection.removeFavorite,
+                server: connection,
+                onOpenRemote: _openRemoteFavorite,
               ),
             ),
           ),
@@ -150,6 +168,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     nav.removeListener(_navigationChanged);
     nav.dispose();
     residency.dispose();
+    connection.dispose();
     addressFocus.dispose();
     rootFocus.dispose();
     super.dispose();
@@ -195,6 +214,10 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   }
 
   void _openFavorite(VideoRecord video) {
+    if (serverVideoId(video.source) case final id?) {
+      unawaited(_openRemote(id));
+      return;
+    }
     final uri = workspaceAddress(video.source);
     if (uri == null) return;
     final referer = video.page;
@@ -202,6 +225,44 @@ class _PageWorkspaceState extends State<PageWorkspace> {
         ? uri
         : _streamAddress(uri);
     nav.open(address, title: video.title, referer: referer);
+  }
+
+  void _openRemoteFavorite(RemoteFavorite video) {
+    unawaited(_openRemote(video.videoId, fallback: video));
+  }
+
+  Future<void> _openRemote(String id, {RemoteFavorite? fallback}) async {
+    RemoteFavorite? item;
+    try {
+      item = await connection.details(id) ?? fallback;
+    } catch (_) {
+      item = fallback;
+    }
+    if (!mounted) return;
+    final page = item?.page;
+    final source = item?.openUri ?? page;
+    if (source == null) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => ContentDialog(
+          title: const Text('No playback link available'),
+          content: const Text(
+            'The server has metadata but no shareable playback link for this video.',
+          ),
+          actions: [
+            Button(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final address = item?.openKind == 'direct_media'
+        ? _streamAddress(source)
+        : source;
+    nav.open(address, title: item?.title, referer: page);
   }
 
   EmbeddedBrowserState? _browser(PageEntry entry) {

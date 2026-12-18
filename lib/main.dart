@@ -12,6 +12,8 @@ import 'app_settings.dart';
 import 'app_theme.dart';
 import 'app_text_size.dart';
 import 'page_workspace.dart';
+import 'server_connection/connection_protocol.dart';
+import 'server_connection/connection_storage.dart';
 import 'windows_window_chrome.dart';
 
 Future<void> main(List<String> args) async {
@@ -25,6 +27,7 @@ Future<void> main(List<String> args) async {
       settings: settings,
       desktopWindow: prepareWindowsChrome(),
       initialAddress: args.firstOrNull,
+      serverStorage: const LocalConnectionStorage(),
     ),
   );
 }
@@ -35,11 +38,15 @@ class P4PlayerApp extends StatelessWidget {
     required this.settings,
     this.desktopWindow,
     this.initialAddress,
+    this.serverProtocol,
+    this.serverStorage,
   });
 
   final AppSettings settings;
   final Window? desktopWindow;
   final String? initialAddress;
+  final ConnectionProtocol? serverProtocol;
+  final ConnectionStorage? serverStorage;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -79,6 +86,8 @@ class P4PlayerApp extends StatelessWidget {
       settings: settings,
       desktopWindow: desktopWindow,
       initialAddress: initialAddress,
+      serverProtocol: serverProtocol,
+      serverStorage: serverStorage,
     ),
   );
 }

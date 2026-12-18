@@ -1,0 +1,54 @@
+# Connect P4Player to a server
+
+The Windows and Android apps share the same v1 client. You need a running
+[P4Player VPS server](../server/vps/README.md) with a certificate trusted by the
+device. Enter the canonical HTTPS origin shown in the server configuration,
+without an API path. Do not disable certificate checks or use a public IP with
+a certificate issued to a different name.
+
+## Create and pair
+
+1. On the VPS, issue a short-lived operator invitation:
+   `p4player-vps invite --purpose new_tenant`, with the same data directory,
+   canonical origin and key options used for `serve`.
+2. In **Settings → Server connection**, fill in the HTTPS origin and invitation,
+   then choose **Create library**. The first client creates the tenant identity
+   and holds its owner key. No operator credentials go into the app.
+3. On the owner device choose **Pair another device**, and copy the one-time
+   code to the other device. Paste it under **Server connection** and choose
+   **Pair this device**. The code pins the authenticated library and carries
+   the necessary signed topology, not a private owner key. Treat the one-time
+   code as a secret until used or expired.
+4. To explicitly re-pair an existing installation with the same library,
+   pause its connection and enter a fresh one-time code from the owner.
+   Previous device-scoped changes are retained locally and are not replayed
+   automatically with the new device identity. A missing trusted endpoint is
+   not an automatic reconnect.
+
+## Search and sync
+
+- **Favorites → Search server** looks up server matches without a preliminary
+  download. Local matches remain available during that query. Uppercase
+  `AND` and `OR` are positive operators; `AND` binds first. Single Han
+  characters are valid search terms.
+- **Settings → Server connection → Sync favorites** is explicit. Connecting
+  or searching alone does not upload existing favorites. Sync sends eligible
+  catalog metadata and reads back the server changes. Favorites from a local
+  file, temporary media URLs, and thumbnails are not uploaded. For a web video
+  with only a temporary stream link, a shareable source page is preferred;
+  opening it returns to the webpage rather than handing a stale URL to the
+  media engine.
+- Losing the writer does not turn a replica into a writer. If the device has
+  an eligible unexpired signed search grant, it can read from a verified
+  replica. Results are marked read-only and can lag. Writes stay queued until
+  the certified writer is available.
+- The device and owner private keys are stored in the platform secure store.
+  Tokens are short-lived and kept in memory; the scoped metadata cache and
+  durable outbox are separate app-local data. A lost installation is not an
+  operator backup or automatic account recovery mechanism.
+
+This client does not expose server operator administration, federation editing
+or absorption jobs. If the current API requires a snapshot reset and cannot
+issue a delta cursor from the snapshot boundary, the next manual sync may need
+another snapshot. Queries do not require one. See the [integration tests](../integration_test/README.md)
+for replayable Windows and Android verification against real HTTPS fixtures.

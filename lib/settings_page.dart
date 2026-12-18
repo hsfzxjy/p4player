@@ -5,10 +5,13 @@ import 'package:flutter/services.dart';
 import 'app_settings.dart';
 import 'controls.dart';
 import 'app_theme.dart';
+import 'server_connection/connection_settings.dart';
+import 'server_connection/server_connection.dart';
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.settings});
+  const SettingsPage({super.key, required this.settings, this.connection});
   final AppSettings settings;
+  final ServerConnection? connection;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -213,6 +216,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (widget.connection case final server?)
+                          section('Server connection', [
+                            ConnectionSettings(connection: server),
+                          ]),
                         section('Appearance', [
                           row(
                             'Night mode',

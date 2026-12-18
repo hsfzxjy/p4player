@@ -4,6 +4,11 @@
 
 P4Player is a personal video player for Windows and Android. Its first playable build focuses on responsive playback controls inspired by Bilibili. It uses Flutter, `media_kit`, and `fluent_ui`.
 
+## Optional server
+
+Connect the Windows or Android app to a self-hosted P4Player library to search
+server metadata and sync favorites across devices. See [server connection setup](docs/server-connection.md).
+
 ## Pages and tabs
 
 The address bar opens websites, local video files, and internal pages. Paste an HTTP(S) address to browse, or use **Open file** for a local video. Local video addresses use `file://`. The start page, settings and favorites are available at `p4p://home`, `p4p://settings` and `p4p://favorites`. A direct media link opens the standalone player; a webpage opens the embedded browser.
