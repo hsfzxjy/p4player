@@ -132,41 +132,44 @@ class _SettingsPageState extends State<SettingsPage> {
     T current,
     List<T> values,
     String Function(T) name,
-    ValueChanged<T> update,
-  ) => row(
+    ValueChanged<T> update, {
+    bool enabled = true,
+  }) => row(
     title,
     Button(
-      onPressed: () async {
-        final selected = await showDialog<T>(
-          context: context,
-          builder: (context) => ContentDialog(
-            title: Text(title),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final value in values)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Button(
-                        onPressed: () => Navigator.of(context).pop(value),
-                        child: Text(name(value)),
-                      ),
+      onPressed: enabled
+          ? () async {
+              final selected = await showDialog<T>(
+                context: context,
+                builder: (context) => ContentDialog(
+                  title: Text(title),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final value in values)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Button(
+                              onPressed: () => Navigator.of(context).pop(value),
+                              child: Text(name(value)),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            ),
-            actions: [
-              Button(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Cancel'),
-              ),
-            ],
-          ),
-        );
-        if (mounted && selected != null) change(() => update(selected));
-      },
+                  ),
+                  actions: [
+                    Button(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                  ],
+                ),
+              );
+              if (mounted && selected != null) change(() => update(selected));
+            }
+          : null,
       child: Text(name(current)),
     ),
   );
@@ -330,10 +333,21 @@ class _SettingsPageState extends State<SettingsPage> {
                               (value) => controls.rightSlide = value,
                             ),
                             toggle(
-                              'Double-tap sides to seek',
+                              'Double-tap gestures',
                               controls.touchDoubleTap,
                               (value) => controls.touchDoubleTap = value,
                             ),
+                            for (final zone in TapZone.values)
+                              option<DoubleTapAction>(
+                                '${zone.label} double-tap',
+                                controls.touchDoubleTapActions[zone]!,
+                                DoubleTapAction.values,
+                                (value) => value.label,
+                                (value) =>
+                                    controls.touchDoubleTapActions[zone] =
+                                        value,
+                                enabled: controls.touchDoubleTap,
+                              ),
                             toggle(
                               'Swipe horizontally to seek',
                               controls.touchScrub,

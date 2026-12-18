@@ -43,3 +43,26 @@ adb -s emulator-5580 reverse --remove tcp:18443
 ```
 
 The example assumes an operator-provided SSH forward on that exact host-side loopback port; keep the same HTTPS origin as the VPS advertises. For a publicly reachable deployment with a trusted certificate, omit `--ca` to use the OS trust roots and omit the ADB reverse. The helper neither opens a tunnel nor stops the VPS. Clean up the generated defines and operator-invitation files after testing, allow the one-use credentials to expire, and handle any deployed synthetic tenant removal separately as an operator action.
+
+## Android double-tap gestures
+
+Use a disposable emulator with a debug build installed and an ordinary local
+seekable video of at least 30 seconds. For example, generate a synthetic MP4
+with FFmpeg. Copy it into the debug app's files directory, then pass the path
+with P4PLAYER_TAP_FIXTURE. The test exercises actual playback and seeking
+with animations both enabled and disabled.
+
+```powershell
+ffmpeg -f lavfi -i testsrc2=size=160x90:rate=15 -t 35 -c:v libx264 -pix_fmt yuv420p _private/double-tap-fixture.mp4
+@'
+from pathlib import Path
+import subprocess
+
+adb = ["adb", "-s", "emulator-5580"]
+assert "OK" in subprocess.check_output(adb + ["emu", "avd", "name"], text=True).split()
+command = "run-as io.github.hsfzxjy.p4player sh -c 'mkdir -p files && cat > files/p4p-double-tap-fixture.mp4'"
+subprocess.run(adb + ["exec-in", command],
+               input=Path("_private/double-tap-fixture.mp4").read_bytes(), check=True)
+'@ | python -
+flutter test integration_test/android_double_tap_test.dart -d emulator-5580 --dart-define=P4PLAYER_EMULATOR_VIDEO=true --dart-define=P4PLAYER_TAP_FIXTURE=/data/user/0/io.github.hsfzxjy.p4player/files/p4p-double-tap-fixture.mp4
+```

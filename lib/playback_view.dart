@@ -77,7 +77,7 @@ class _PlaybackViewState extends State<PlaybackView> {
   int? lastDragLevel;
   Offset drag = Offset.zero;
   Axis? dragAxis;
-  PlayerAction doubleTap = PlayerAction.forward;
+  double doubleTapX = 0;
   final instantTaps = InstantTapPair();
   bool visibleBeforeTap = true;
 
@@ -121,7 +121,10 @@ class _PlaybackViewState extends State<PlaybackView> {
         widget.opening != oldWidget.opening) {
       watchCache();
     }
-    if (!widget.active) cancelControlsTimer();
+    if (!widget.active) {
+      cancelControlsTimer();
+      instantTaps.clear();
+    }
     if (widget.locked != oldWidget.locked) {
       if (widget.locked) {
         cancelControlsTimer();
@@ -495,21 +498,23 @@ class _PlaybackViewState extends State<PlaybackView> {
   }
 
   void instantTouch(TapUpDetails details, Size size) {
-    if (settings.touchDoubleTap && instantTaps.add(details.localPosition)) {
+    if (settings.hasTouchDoubleTap && instantTaps.add(details.localPosition)) {
       if (visibleBeforeTap) {
         revealControls();
       } else if (visible) {
         toggleControls();
       }
-      invoke(
-        details.localPosition.dx < size.width / 2
-            ? PlayerAction.backward
-            : PlayerAction.forward,
-      );
+      invokeDoubleTap(details.localPosition.dx, size.width);
       return;
     }
+    if (!settings.hasTouchDoubleTap) instantTaps.clear();
     visibleBeforeTap = visible;
     toggleControls();
+  }
+
+  void invokeDoubleTap(double x, double width) {
+    if (!widget.active || widget.locked) return;
+    if (settings.doubleTapActionAt(x, width) case final action?) invoke(action);
   }
 
   Widget inputSurface(Size size) {
@@ -524,15 +529,11 @@ class _PlaybackViewState extends State<PlaybackView> {
               onTapUp: instant
                   ? (details) => instantTouch(details, size)
                   : null,
-              onDoubleTapDown: !instant && settings.touchDoubleTap
-                  ? (details) {
-                      doubleTap = details.localPosition.dx < size.width / 2
-                          ? PlayerAction.backward
-                          : PlayerAction.forward;
-                    }
+              onDoubleTapDown: !instant && settings.hasTouchDoubleTap
+                  ? (details) => doubleTapX = details.localPosition.dx
                   : null,
-              onDoubleTap: !instant && settings.touchDoubleTap
-                  ? () => invoke(doubleTap)
+              onDoubleTap: !instant && settings.hasTouchDoubleTap
+                  ? () => invokeDoubleTap(doubleTapX, size.width)
                   : null,
               onLongPressStart: (_) => startHold(),
               onLongPressEnd: (_) => stopHold(),

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/app_motion.dart';
 import 'package:p4player/app_settings.dart';
+import 'package:p4player/controls.dart';
 import 'package:p4player/instant_tap_pair.dart';
 import 'package:p4player/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -69,6 +70,39 @@ void main() {
           ),
           matching: find.byType(ToggleSwitch),
         );
+        Finder assignment(String label) => find.descendant(
+          of: find
+              .ancestor(of: find.text(label), matching: find.byType(Row))
+              .first,
+          matching: find.byType(Button),
+        );
+
+        final center = assignment('Center double-tap');
+        await tester.ensureVisible(center);
+        await tester.pumpAndSettle();
+        await tester.tap(center);
+        await tester.pumpAndSettle();
+        final disableCenter = find.descendant(
+          of: find.byType(ContentDialog),
+          matching: find.text('Disabled'),
+        );
+        await tester.tap(disableCenter);
+        await tester.pumpAndSettle();
+        final tapSettings = AppSettings(preferences);
+        expect(tapSettings.controls.touchDoubleTapActions, {
+          TapZone.left: DoubleTapAction.backward,
+          TapZone.center: DoubleTapAction.none,
+          TapZone.right: DoubleTapAction.forward,
+        });
+        tapSettings.dispose();
+
+        final masterTap = touchToggle('Double-tap gestures');
+        await tester.ensureVisible(masterTap);
+        await tester.pumpAndSettle();
+        await tester.tap(masterTap);
+        await tester.pumpAndSettle();
+        expect(tester.widget<Button>(center).onPressed, isNull);
+
         final nonlinear = touchToggle(nonlinearLabel);
         await tester.ensureVisible(find.text(nonlinearLabel));
         await tester.pumpAndSettle();
@@ -89,6 +123,7 @@ void main() {
         expect(tester.widget<ToggleSwitch>(nonlinear).checked, isTrue);
       } else {
         expect(find.text(nonlinearLabel), findsNothing);
+        expect(find.text('Center double-tap'), findsNothing);
       }
       await tester.pumpWidget(const SizedBox.shrink());
       settings.dispose();
