@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'android_fullscreen_orientation.dart';
 import 'app_settings.dart';
 import 'browser_playback_probe.dart';
+import 'browser_playback_recovery.dart';
 import 'browser_segmented_dash.dart';
 import 'browser_video_bridge.dart' show browserMediaReferer;
 import 'controls.dart';
@@ -45,7 +46,7 @@ class PagePlayback extends StatefulWidget {
     this.desktopWindow,
     this.media,
     this.host,
-    this.onBrowserPlaybackFailure,
+    this.onRefreshWebPage,
   });
 
   final AppSettings appSettings;
@@ -56,7 +57,7 @@ class PagePlayback extends StatefulWidget {
   final Window? desktopWindow;
   final WebVideo? media;
   final PlaybackHost? host;
-  final VoidCallback? onBrowserPlaybackFailure;
+  final VoidCallback? onRefreshWebPage;
 
   @override
   State<PagePlayback> createState() => PagePlaybackState();
@@ -69,6 +70,7 @@ class PagePlaybackState extends State<PagePlayback> {
   final _focus = FocusNode();
   final _orientation = AndroidFullscreenOrientation();
   StreamSubscription<String>? _errors;
+  StreamSubscription<Duration>? _inlinePosition;
   StreamSubscription<VideoParams>? _videoParams;
   Completer<bool>? _preparing, _cancelProbe;
   String? _source, _error;
@@ -79,6 +81,19 @@ class PagePlaybackState extends State<PagePlayback> {
   var _opening = false, _full = false, _changingFullscreen = false;
   bool _fullscreenLocked = false, _changingFullscreenLock = false;
   var _playingOperation = 0;
+  WebVideo? _inlineMedia;
+  BrowserPlaybackCheckpoint? _recovery;
+  Timer? _retryTimer;
+  int _retryCount = 0;
+  Duration? _recoveredAt;
+  Duration _lastInlinePosition = Duration.zero;
+  bool _retryWorking = false, _wantsPlay = false;
+
+  static const _retryDelays = [
+    Duration(seconds: 1),
+    Duration(seconds: 3),
+    Duration(seconds: 8),
+  ];
 
   @override
   void initState() {
@@ -104,6 +119,9 @@ class PagePlaybackState extends State<PagePlayback> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active && !widget.active) {
       _remember();
+      _wantsPlay = false;
+      _retryTimer?.cancel();
+      _retryTimer = null;
       _focus.unfocus();
       unawaited(_pause());
     } else if (!oldWidget.active && widget.active && _player != null) {
@@ -140,12 +158,15 @@ class PagePlaybackState extends State<PagePlayback> {
     _projectedManifest = null;
     final errors = _errors;
     final params = _videoParams;
+    final position = _inlinePosition;
     _player = null;
     _video = null;
     _errors = null;
     _videoParams = null;
+    _inlinePosition = null;
     await errors?.cancel();
     await params?.cancel();
+    await position?.cancel();
     try {
       await oldPlayer?.dispose();
     } finally {
@@ -179,8 +200,9 @@ class PagePlaybackState extends State<PagePlayback> {
       if (mounted && _player == player && _source != null) {
         final pending = _preparing;
         if (pending != null && !pending.isCompleted) pending.complete(false);
-        if (pending == null && !_probeMuted) {
-          widget.onBrowserPlaybackFailure?.call();
+        if (pending == null && !_probeMuted && _inlineMedia != null) {
+          _onEngineError(player);
+          return;
         }
         setState(
           () => _error =
@@ -188,6 +210,18 @@ class PagePlaybackState extends State<PagePlayback> {
         );
       }
     });
+    if (webCompatibility) {
+      _inlinePosition = player.stream.position.listen((position) {
+        // Native failures can reset the clock before emitting the error.
+        if (identical(_player, player) &&
+            _inlineMedia != null &&
+            !_probeMuted &&
+            !_retryWorking &&
+            position > Duration.zero) {
+          _lastInlinePosition = position;
+        }
+      });
+    }
     if (Platform.isAndroid) {
       _videoParams = player.stream.videoParams.listen((params) {
         unawaited(_updateOrientation(params));
@@ -198,6 +232,7 @@ class PagePlaybackState extends State<PagePlayback> {
 
   @override
   void dispose() {
+    _clearRecovery();
     _remember();
     _playingOperation++;
     final pending = _preparing;
@@ -248,6 +283,7 @@ class PagePlaybackState extends State<PagePlayback> {
       if (handoff && _player != null) await _release();
       if (!current()) return false;
       final player = _player ?? _allocate(webCompatibility: handoff);
+      if (handoff) setState(() {});
       if (handoff) {
         await player.setVolume(0);
       } else if (widget.bookmark.volume case final value?) {
@@ -380,8 +416,10 @@ class PagePlaybackState extends State<PagePlayback> {
     final player = _player;
     final operation = _playingOperation;
     if (player == null || _source != video.uri.toString() || !widget.active) {
-      return;
+      throw StateError('The prepared browser player is no longer active.');
     }
+    _inlineMedia = video;
+    _wantsPlay = true;
     setState(() {
       _details = details;
       _title = details.title ?? video.label;
@@ -405,6 +443,7 @@ class PagePlaybackState extends State<PagePlayback> {
   }
 
   Future<void> _stop() async {
+    _clearRecovery();
     _remember();
     _playingOperation++;
     final pending = _preparing;
@@ -545,7 +584,167 @@ class PagePlaybackState extends State<PagePlayback> {
     if (file != null) store.completeThumbnail(record, file);
   }
 
-  Widget _playback() {
+  void _onEngineError(Player player) {
+    final candidate = _inlineMedia;
+    if (candidate == null || _probeMuted || _preparing != null) return;
+    if (_retryWorking) {
+      _error = 'Unable to resume this video.';
+      return;
+    }
+    if (_retryTimer != null || _recovery != null) return;
+
+    // Some decoder messages are transient warnings. Give the current player
+    // a chance to make progress before touching an already playing stream.
+    final position = player.state.position;
+    final operation = _playingOperation;
+    _retryTimer = Timer(_retryDelays.first, () {
+      _retryTimer = null;
+      if (!mounted ||
+          operation != _playingOperation ||
+          !identical(player, _player) ||
+          !identical(candidate, _inlineMedia)) {
+        return;
+      }
+      final state = player.state;
+      final advanced =
+          state.position > position + const Duration(milliseconds: 200);
+      if (advanced && state.playing && !state.buffering) return;
+      if (state.completed &&
+          state.duration > Duration.zero &&
+          state.position >=
+              state.duration - const Duration(milliseconds: 200)) {
+        return;
+      }
+
+      final recoveredAt = _recoveredAt;
+      if (recoveredAt != null &&
+          position >= recoveredAt + const Duration(seconds: 3)) {
+        _retryCount = 0;
+      }
+      setState(() {
+        _recovery = BrowserPlaybackCheckpoint(
+          position: state.position > Duration.zero
+              ? state.position
+              : _lastInlinePosition,
+          title: _title,
+          details: _details,
+          volume: state.volume,
+          rate: state.rate,
+        );
+      });
+      if (widget.active && _retryCount < _retryDelays.length) {
+        unawaited(_retryPlayback());
+      }
+    });
+  }
+
+  Future<void> _retryPlayback({bool manual = false}) async {
+    final candidate = _inlineMedia;
+    final saved = _recovery;
+    if (!mounted ||
+        !widget.active ||
+        _retryWorking ||
+        candidate == null ||
+        saved == null) {
+      return;
+    }
+    if (manual) _retryCount = 0;
+    if (_retryCount >= _retryDelays.length) return;
+    setState(() {
+      _retryCount++;
+      _retryWorking = true;
+    });
+    bool current() =>
+        mounted &&
+        identical(saved, _recovery) &&
+        identical(candidate, _inlineMedia);
+    var ready = false;
+    var canRetry = true;
+    try {
+      final previous = _player;
+      if (previous != null && !_probeMuted) {
+        // Never open another audible engine unless the old one has stopped.
+        await previous.pause().timeout(const Duration(seconds: 2));
+        if (!current()) return;
+      }
+      if (!widget.active) return;
+      ready = await _prepare(candidate);
+      if (!current() || !widget.active) return;
+      if (ready) {
+        final player = _player!;
+        final operation = _playingOperation;
+        bool valid() =>
+            current() &&
+            widget.active &&
+            _playingOperation == operation &&
+            identical(player, _player);
+        await (() async {
+          _details = saved.details;
+          _title = saved.title;
+          // Unknown duration generally means a live stream. Rejoin its live
+          // position rather than seeking to a stale offset.
+          if (saved.position > Duration.zero &&
+              saved.position < player.state.duration) {
+            await player.seek(saved.position);
+          }
+          if (!valid()) return;
+          await player.setRate(saved.rate);
+          if (!valid()) return;
+          await player.setVolume(saved.volume);
+          if (!valid()) return;
+          _probeMuted = false;
+          if (_wantsPlay) await player.play();
+        })().timeout(const Duration(seconds: 5));
+        if (!valid()) return;
+        ready = _error == null;
+        if (ready) {
+          _recoveredAt = player.state.position;
+          _lastInlinePosition = player.state.position;
+          _focus.requestFocus();
+        }
+      }
+    } catch (_) {
+      ready = false;
+      // Do not queue more calls behind an engine that failed to pause or
+      // restore playback settings. An explicit browser refresh still works.
+      canRetry = false;
+      if (current()) _playingOperation++;
+    } finally {
+      if (current()) {
+        final recovered = ready && widget.active;
+        setState(() {
+          _retryWorking = false;
+          _title = saved.title;
+          _details = saved.details;
+          if (recovered) {
+            _error = null;
+            _recovery = null;
+          } else if (canRetry &&
+              widget.active &&
+              _retryCount < _retryDelays.length) {
+            _retryTimer = Timer(_retryDelays[_retryCount], () {
+              _retryTimer = null;
+              unawaited(_retryPlayback());
+            });
+          }
+        });
+      }
+    }
+  }
+
+  void _clearRecovery() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _inlineMedia = null;
+    _recovery = null;
+    _retryCount = 0;
+    _recoveredAt = null;
+    _lastInlinePosition = Duration.zero;
+    _wantsPlay = false;
+    _retryWorking = false;
+  }
+
+  Widget _playbackContent() {
     final player = _player;
     final video = _video;
     if (player == null || video == null) {
@@ -569,13 +768,47 @@ class PagePlaybackState extends State<PagePlayback> {
       error: _error,
       favorite: widget.favorites.contains(_source),
       onFullscreen: toggleFullscreen,
+      onPlaybackIntent: _inlineMedia == null
+          ? null
+          : (play) => _wantsPlay = play,
       onFavorite: () => unawaited(_toggleFavorite()),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final playback = _playback();
-    return widget.host?.call(playback, _prepare, _play, _stop) ?? playback;
+    final content = _playbackContent();
+    final host = widget.host;
+    if (host == null) return content;
+    final recovering = _recovery != null;
+    return host(
+      Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeFocus(
+            excluding: recovering,
+            child: IgnorePointer(
+              ignoring: recovering && !_fullscreenLocked,
+              child: content,
+            ),
+          ),
+          if (recovering)
+            BrowserPlaybackRecoveryNotice(
+              reconnecting: _retryWorking || _retryTimer != null,
+              attempt: _retryCount,
+              maxAttempts: _retryDelays.length,
+              onRetry: () => unawaited(_retryPlayback(manual: true)),
+              onRefresh: widget.onRefreshWebPage,
+              locked: _fullscreenLocked,
+              onExitFullscreen: _full && !_fullscreenLocked
+                  ? toggleFullscreen
+                  : null,
+            ),
+        ],
+      ),
+      _prepare,
+      _play,
+      _stop,
+    );
   }
 }

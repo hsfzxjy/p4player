@@ -80,16 +80,23 @@ single player can expose several renditions.
    be paused and muted; nested frames must acknowledge a fresh lock after
    replacement or reload. If the lock cannot be confirmed, or the target
    becomes protected, relinquish the takeover rather than risk dual playback.
-6. **Restore or discard.** Closing the inline player restores website
-   controls and mute state. A lost lock or native playback failure tears down the replacement; the site can resume when
-   the native player has confirmed it stopped and the site was previously
-   playing. Navigation or hiding the tab also cancels stale work. If the
-   native player fails to stop in time, restore the site's controls without
-   automatically starting it.
+6. **Recover in place.** A native playback error gives the existing stream a
+   brief chance to keep progressing. Ordinary buffering and end of video do
+   not trigger recovery. Otherwise P4Player opens the same source with a
+   fresh muted decoder up to three times, with increasing delays. It
+   preserves the last known seekable position, volume, rate, and pause
+   intent; a non-seekable stream may rejoin live. After failure it keeps
+   the player and shows **Retry** and **Refresh page**. A refreshed document
+   can discover a fresh playback URL; retry alone does not renew links.
+7. **Restore or discard.** Closing the inline player restores the site's
+   controls and mute state. A lost lock can resume the site only if it was
+   playing before takeover and the native player confirms it stopped.
+   Navigating or closing cancels old retry work. Background tabs pause and
+   do not start new attempts; reclaiming a tab discards its takeover.
 
 The browser shows opening, handoff, and failure messages as compact,
 translucent overlays on both platforms. They do not resize the WebView;
-only the cancel or dismiss button intercepts input. The original page
+only their action buttons intercept input. The original page
 remains visible and can still be scrolled behind the notice.
 
 ## What to verify when changing this behavior
@@ -112,9 +119,13 @@ remains visible and can still be scrolled behind the notice.
   on the relevant platform. Use synthetic fixtures for normal tests. Only
   explicitly approved, publisher-authorized public URLs belong in opt-in
   tests. Keep private URLs, captures, and diagnostic logs out of Git.
-
 - Run `sticky_browser_takeover_test.dart` on a native WebView for target
-  removal, docking, exact-source reattachment, and navigation.
+  removal, docking, exact-source reattachment, and navigation. Run
+  `native_browser_recovery_test.dart` on Windows with FFmpeg on PATH and
+  `--dart-define=P4PLAYER_NATIVE_RECOVERY_TEST=true`. The latter generates
+  a local clip, forces a native reconnect to a loopback HTTP 503, and checks
+  bounded retries plus both manual and automatic recovery. It is not a
+  blanket test for stalled connections whose decoder never emits an error.
 
 ### Opt-in public-site regression
 

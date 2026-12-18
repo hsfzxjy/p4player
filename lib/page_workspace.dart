@@ -424,9 +424,9 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       favorites: favorites,
       bookmark: memo.bookmark,
       onFullscreen: (value) => _fullscreenChanged(entry, value),
-      onBrowserPlaybackFailure: () {
+      onRefreshWebPage: () {
         final browser = memo.key.currentState;
-        if (browser != null) unawaited(browser.restoreAfterPlaybackFailure());
+        if (browser != null) unawaited(browser.refresh());
       },
       host: (player, prepare, play, stop) => EmbeddedBrowser(
         key: memo.key,

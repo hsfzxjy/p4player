@@ -36,6 +36,7 @@ class PlaybackView extends StatefulWidget {
     required this.inline,
     required this.locked,
     this.onToggleLock,
+    this.onPlaybackIntent,
     required this.error,
     required this.favorite,
     required this.onFullscreen,
@@ -51,6 +52,7 @@ class PlaybackView extends StatefulWidget {
   final bool hasSource, opening, full, inline, locked, favorite, active;
   final Future<void> Function()? onToggleLock;
   final VoidCallback onFullscreen, onFavorite;
+  final ValueChanged<bool>? onPlaybackIntent;
 
   @override
   State<PlaybackView> createState() => _PlaybackViewState();
@@ -319,6 +321,7 @@ class _PlaybackViewState extends State<PlaybackView> {
     if (!widget.hasSource) return;
     switch (action) {
       case PlayerAction.playPause:
+        widget.onPlaybackIntent?.call(!player.state.playing);
         unawaited(player.playOrPause());
       case PlayerAction.backward:
         seekTo(player.state.position - Duration(seconds: settings.seekSeconds));

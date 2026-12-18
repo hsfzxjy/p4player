@@ -564,17 +564,6 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     }
   }
 
-  Future<void> restoreAfterPlaybackFailure() async {
-    if (!mounted || inlineAnchor == null || handoffToken == null) return;
-    await dismissInline(resume: true);
-    if (mounted) {
-      setState(
-        () => error =
-            'P4Player playback failed. The webpage player was restored.',
-      );
-    }
-  }
-
   Future<void> dismissInline({bool restore = true, bool resume = false}) async {
     final token = handoffToken;
     if (token == null) return;
