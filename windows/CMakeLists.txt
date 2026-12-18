@@ -61,6 +61,7 @@ include(flutter/generated_plugins.cmake)
 unset(CMAKE_PROJECT_flutter_inappwebview_windows_INCLUDE)
 include(webview_media_bridge.cmake)
 include(webview_shutdown.cmake)
+include(webview_capture.cmake)
 include(webview_navigation_events.cmake)
 
 # Bound parallel compilation for the large WebView2 plugin to keep RAM use
