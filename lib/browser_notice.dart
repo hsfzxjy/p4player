@@ -1,5 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:material_ui/material_ui.dart' as m;
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
 
@@ -72,7 +72,7 @@ class BrowserNotice extends StatelessWidget {
                       padding: WidgetStatePropertyAll(EdgeInsets.zero),
                     ),
                     icon: Icon(
-                      m.Icons.close,
+                      system.FluentIcons.dismiss_16_regular,
                       size: 14,
                       color: foreground,
                       semanticLabel: actionLabel,

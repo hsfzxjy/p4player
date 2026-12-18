@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:flutter/gestures.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:material_ui/material_ui.dart' as m;
 
 import 'browser_history.dart';
 import 'browser_notice.dart';
@@ -663,7 +663,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
                           right: 4,
                           top: 4,
                           child: actionIcon(
-                            m.Icons.close,
+                            system.FluentIcons.dismiss_16_regular,
                             'Restore webpage player',
                             () => unawaited(dismissInline()),
                           ),

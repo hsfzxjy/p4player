@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:material_ui/material_ui.dart' as m;
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:window_manager/window_manager.dart';
 
 import 'app_theme.dart';
@@ -73,7 +73,7 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 7),
                       child: Icon(
-                        m.Icons.play_circle_outline,
+                        system.FluentIcons.play_circle_16_regular,
                         color: palette.accent,
                         size: 17,
                       ),
@@ -82,6 +82,9 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
                     Semantics(
                       label: 'Minimize',
                       child: WindowCaptionButton.minimize(
+                        icon: const Icon(
+                          system.FluentIcons.subtract_16_regular,
+                        ),
                         brightness: brightness,
                         onPressed: window.minimize,
                       ),
@@ -92,10 +95,16 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
                         label: maximized ? 'Restore window' : 'Maximize',
                         child: maximized
                             ? WindowCaptionButton.unmaximize(
+                                icon: const Icon(
+                                  system.FluentIcons.square_multiple_16_regular,
+                                ),
                                 brightness: brightness,
                                 onPressed: window.unmaximize,
                               )
                             : WindowCaptionButton.maximize(
+                                icon: const Icon(
+                                  system.FluentIcons.square_16_regular,
+                                ),
                                 brightness: brightness,
                                 onPressed: window.maximize,
                               ),
@@ -104,6 +113,7 @@ class _WindowsWindowChromeState extends State<WindowsWindowChrome> {
                     Semantics(
                       label: 'Close window',
                       child: WindowCaptionButton.close(
+                        icon: const Icon(system.FluentIcons.dismiss_16_regular),
                         brightness: brightness,
                         onPressed: window.close,
                       ),

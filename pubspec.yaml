@@ -46,6 +46,7 @@ dependencies:
   screen_brightness: ^2.1.12
   html: 0.15.6
   flutter_inappwebview: 6.2.0-beta.3
+  fluentui_system_icons: 1.1.273
 dev_dependencies:
   flutter_test:
     sdk: flutter

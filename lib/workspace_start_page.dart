@@ -1,5 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:material_ui/material_ui.dart' as m;
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
 
@@ -22,7 +22,7 @@ class WorkspaceStartPage extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            m.Icons.play_circle_outline,
+            system.FluentIcons.play_circle_48_regular,
             color: AppPalette.of(context).accent,
             size: 52,
           ),

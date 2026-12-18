@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:flutter/gestures.dart';
-import 'package:material_ui/material_ui.dart' as m;
 
 import 'player_chrome.dart';
 import 'app_theme.dart';
@@ -140,7 +140,7 @@ class _DesktopTabStripState extends State<DesktopTabStrip> {
                             ),
                           ),
                           workspaceIcon(
-                            m.Icons.close,
+                            system.FluentIcons.dismiss_16_regular,
                             'Close tab',
                             () => widget.onClose(tab),
                             size: 15,
@@ -156,7 +156,7 @@ class _DesktopTabStripState extends State<DesktopTabStrip> {
             SizedBox(
               width: actionWidth,
               child: workspaceIcon(
-                m.Icons.add,
+                system.FluentIcons.add_20_regular,
                 'New tab',
                 widget.onNew,
                 style: compactChromeIconStyle,
@@ -165,7 +165,7 @@ class _DesktopTabStripState extends State<DesktopTabStrip> {
             SizedBox(
               width: actionWidth,
               child: workspaceIcon(
-                m.Icons.expand_more,
+                system.FluentIcons.chevron_down_20_regular,
                 'Show all tabs',
                 widget.onList,
                 style: compactChromeIconStyle,
@@ -228,7 +228,7 @@ class TabListPanel extends StatelessWidget {
               child: CustomPaint(
                 foregroundPainter: _DashedTabBorder(palette.muted),
                 child: workspaceIcon(
-                  m.Icons.add,
+                  system.FluentIcons.add_20_regular,
                   'New tab',
                   onNew,
                   key: const ValueKey('tab-list-new'),
@@ -316,7 +316,7 @@ class TabListPanel extends StatelessWidget {
                     ),
                   ),
                   workspaceIcon(
-                    m.Icons.close,
+                    system.FluentIcons.dismiss_16_regular,
                     'Close tab',
                     () => onClose(tab),
                     style: compactChromeIconStyle,

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:material_ui/material_ui.dart' as m;
 
 import 'buffered_slider_track.dart';
@@ -95,19 +96,21 @@ class PlaybackBar extends StatelessWidget {
           Row(
             children: [
               actionIcon(
-                playing ? m.Icons.pause : m.Icons.play_arrow,
+                playing
+                    ? system.FluentIcons.pause_20_regular
+                    : system.FluentIcons.play_20_regular,
                 'Play / pause',
                 () => onAction(PlayerAction.playPause),
               ),
               if (width >= 340)
                 actionIcon(
-                  m.Icons.fast_rewind,
+                  system.FluentIcons.rewind_20_regular,
                   'Seek backward',
                   () => onAction(PlayerAction.backward),
                 ),
               if (width >= 340)
                 actionIcon(
-                  m.Icons.fast_forward,
+                  system.FluentIcons.fast_forward_20_regular,
                   'Seek forward',
                   () => onAction(PlayerAction.forward),
                 ),
@@ -119,7 +122,9 @@ class PlaybackBar extends StatelessWidget {
               const Spacer(),
               if (width >= 435)
                 actionIcon(
-                  volume == 0 ? m.Icons.volume_off : m.Icons.volume_up,
+                  volume == 0
+                      ? system.FluentIcons.speaker_mute_20_regular
+                      : system.FluentIcons.speaker_2_20_regular,
                   'Mute / unmute',
                   () => onAction(PlayerAction.mute),
                 ),
@@ -129,12 +134,16 @@ class PlaybackBar extends StatelessWidget {
                   child: Text('${rate.toStringAsFixed(2)}x'),
                 ),
               actionIcon(
-                favorite ? m.Icons.star : m.Icons.star_outline,
+                favorite
+                    ? system.FluentIcons.star_checkmark_20_regular
+                    : system.FluentIcons.star_20_regular,
                 'Toggle favorite',
                 onFavorite,
               ),
               actionIcon(
-                full ? m.Icons.fullscreen_exit : m.Icons.fullscreen,
+                full
+                    ? system.FluentIcons.full_screen_minimize_20_regular
+                    : system.FluentIcons.full_screen_maximize_20_regular,
                 'Fullscreen',
                 () => onAction(PlayerAction.fullscreen),
               ),

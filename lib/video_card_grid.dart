@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:material_ui/material_ui.dart' as m;
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
 import 'player_chrome.dart';
@@ -90,7 +90,7 @@ class _VideoCardGridState extends State<VideoCardGrid> {
                 IconButton(
                   onPressed: page > 0 ? () => step(-1) : null,
                   icon: const Icon(
-                    m.Icons.chevron_left,
+                    system.FluentIcons.chevron_left_20_regular,
                     semanticLabel: 'Previous page',
                   ),
                 ),
@@ -98,7 +98,7 @@ class _VideoCardGridState extends State<VideoCardGrid> {
                 IconButton(
                   onPressed: page + 1 < total ? () => step(1) : null,
                   icon: const Icon(
-                    m.Icons.chevron_right,
+                    system.FluentIcons.chevron_right_20_regular,
                     semanticLabel: 'Next page',
                   ),
                 ),
@@ -126,7 +126,7 @@ class _VideoCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final placeholder = Center(
       child: Icon(
-        m.Icons.ondemand_video,
+        system.FluentIcons.video_clip_20_regular,
         color: AppPalette.of(context).muted,
         size: 30,
       ),
@@ -246,7 +246,11 @@ class _VideoCard extends StatelessWidget {
                 color: AppPalette.of(context).surface,
                 shape: BoxShape.circle,
               ),
-              child: actionIcon(m.Icons.close, 'Remove favorite', remove),
+              child: actionIcon(
+                system.FluentIcons.dismiss_16_regular,
+                'Remove favorite',
+                remove,
+              ),
             ),
           ),
       ],

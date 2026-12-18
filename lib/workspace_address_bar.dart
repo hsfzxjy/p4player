@@ -1,6 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' as m;
 
 import 'address_history_match.dart';
 import 'browser_history.dart';
@@ -309,7 +309,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                     ? null
                     : IconButton(
                         icon: const Icon(
-                          m.Icons.arrow_forward,
+                          system.FluentIcons.arrow_right_20_regular,
                           size: 16,
                           semanticLabel: 'Go to address',
                         ),
@@ -361,28 +361,28 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
           children: [
             if (!widget.mobile) ...[
               workspaceIcon(
-                m.Icons.arrow_back,
+                system.FluentIcons.arrow_left_20_regular,
                 'Back',
                 widget.onBack,
                 key: const ValueKey('workspace-back'),
                 style: compactChromeIconStyle,
               ),
               workspaceIcon(
-                m.Icons.arrow_forward,
+                system.FluentIcons.arrow_right_20_regular,
                 'Forward',
                 widget.onForward,
                 key: const ValueKey('workspace-forward'),
                 style: compactChromeIconStyle,
               ),
               workspaceIcon(
-                m.Icons.refresh,
+                system.FluentIcons.arrow_clockwise_20_regular,
                 'Refresh',
                 widget.onRefresh,
                 key: const ValueKey('workspace-refresh'),
                 style: compactChromeIconStyle,
               ),
               workspaceIcon(
-                m.Icons.home_outlined,
+                system.FluentIcons.home_20_regular,
                 'Home',
                 widget.onHome,
                 style: compactChromeIconStyle,
@@ -407,7 +407,10 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                           height: 20,
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: Icon(m.Icons.ondemand_video, size: 19),
+                            child: Icon(
+                              system.FluentIcons.video_clip_20_regular,
+                              size: 19,
+                            ),
                           ),
                         ),
                         PositionedDirectional(
@@ -447,7 +450,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
             const SizedBox(width: 4),
             if (widget.mobile)
               workspaceIcon(
-                m.Icons.more_horiz,
+                system.FluentIcons.more_horizontal_20_regular,
                 'Page actions',
                 () => _showMobileMenu(items),
                 style: compactChromeIconStyle,
@@ -455,7 +458,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
             else
               DropDownButton(
                 buttonBuilder: (_, open) => workspaceIcon(
-                  m.Icons.more_horiz,
+                  system.FluentIcons.more_horizontal_20_regular,
                   'Page actions',
                   open,
                   style: compactChromeIconStyle,
@@ -547,10 +550,14 @@ class MobileWorkspaceBar extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            action(m.Icons.arrow_back, 'Back', onBack),
-            action(m.Icons.arrow_forward, 'Forward', onForward),
+            action(system.FluentIcons.arrow_left_20_regular, 'Back', onBack),
             action(
-              m.Icons.tab,
+              system.FluentIcons.arrow_right_20_regular,
+              'Forward',
+              onForward,
+            ),
+            action(
+              system.FluentIcons.tab_desktop_20_regular,
               'Tabs',
               onTabs,
               selected: showingTabs,
@@ -572,8 +579,12 @@ class MobileWorkspaceBar extends StatelessWidget {
                 ),
               ),
             ),
-            action(m.Icons.settings_outlined, 'Settings', onSettings),
-            action(m.Icons.home_outlined, 'Home', onHome),
+            action(
+              system.FluentIcons.settings_20_regular,
+              'Settings',
+              onSettings,
+            ),
+            action(system.FluentIcons.home_20_regular, 'Home', onHome),
           ],
         ),
       ),

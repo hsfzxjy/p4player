@@ -3,10 +3,10 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart' as m;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
@@ -566,7 +566,9 @@ class _PlaybackViewState extends State<PlaybackView> {
             child: IconButton(
               key: const ValueKey('fullscreen-lock'),
               icon: Icon(
-                widget.locked ? m.Icons.lock : m.Icons.lock_open,
+                widget.locked
+                    ? system.FluentIcons.lock_closed_20_regular
+                    : system.FluentIcons.lock_open_20_regular,
                 size: 22,
                 color: Colors.white,
               ),
@@ -655,7 +657,7 @@ class _PlaybackViewState extends State<PlaybackView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      m.Icons.play_circle_outline,
+                      system.FluentIcons.play_circle_48_regular,
                       size: 48,
                       color: AppPalette.of(context).accent,
                     ),

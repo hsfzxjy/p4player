@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -77,10 +78,11 @@ void main() {
               Offset(bounds.center.dx, bounds.bottom - 1),
               Offset(bounds.left + 1, bounds.center.dy),
             ];
-            final outside = Offset(
-              tester.getRect(row).left + 2,
-              bounds.center.dy,
-            );
+            final rowBounds = tester.getRect(row);
+            // The desktop row has no left gutter: its left edge is inside Back.
+            final outside = platform == TargetPlatform.windows
+                ? Offset(bounds.center.dx, rowBounds.top + 1)
+                : Offset(rowBounds.left + 2, bounds.center.dy);
             final boundary =
                 capture.currentContext!.findRenderObject()!
                     as RenderRepaintBoundary;
@@ -265,8 +267,18 @@ void main() {
       final effective = DefaultTextStyle.of(tester.element(tabTitle)).style
           .merge(tester.widget<Text>(tabTitle).style);
       expect(effective.fontFamily, windowsUiFontFamily);
-      expect(tester.getSize(tabs).height, 28);
-      expect(tester.getSize(address).height, tester.getSize(tabs).height);
+      expect(tester.getSize(tabs).height, 34);
+      // The compact address row also has 4 px of gutter above and below.
+      expect(tester.getSize(address).height, tester.getSize(tabs).height + 8);
+      for (final glyph in [
+        system.FluentIcons.arrow_left_20_regular,
+        system.FluentIcons.arrow_clockwise_20_regular,
+        system.FluentIcons.home_20_regular,
+        system.FluentIcons.chevron_down_20_regular,
+        system.FluentIcons.more_horizontal_20_regular,
+      ]) {
+        expect(find.byIcon(glyph), findsOneWidget);
+      }
       final field = find.byKey(const ValueKey('workspace-address'));
       await tester.tap(field);
       await tester.pumpAndSettle();
