@@ -812,3 +812,39 @@ $defs:
       - kind
       - charter
       - federation
+  DeviceGrant:
+    type: object
+    properties:
+      device_id: {$ref: '#/$defs/Id'}
+      public_key: {$ref: '#/$defs/PublicKey'}
+      scopes:
+        type: array
+        items: {$ref: '#/$defs/Id'}
+        maxItems: 32
+      revoked: {type: boolean}
+    required:
+    - device_id
+    - public_key
+    - scopes
+    - revoked
+  PeerChange:
+    oneOf:
+    - {$ref: '#/$defs/Change'}
+    - type: object
+      properties:
+        commit_seq: {$ref: '#/$defs/Counter'}
+        kind: {const: device.grant}
+        grant: {$ref: '#/$defs/DeviceGrant'}
+      required:
+      - commit_seq
+      - kind
+      - grant
+    - type: object
+      properties:
+        commit_seq: {$ref: '#/$defs/Counter'}
+        kind: {const: device.revoke}
+        device_id: {$ref: '#/$defs/Id'}
+      required:
+      - commit_seq
+      - kind
+      - device_id

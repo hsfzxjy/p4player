@@ -790,12 +790,22 @@ components:
               checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
               changes:
                 type: array
-                items: {$ref: ./common.yaml#/$defs/Change}
+                items: {$ref: ./common.yaml#/$defs/PeerChange}
                 minItems: 0
                 maxItems: 256
-              device_id: {$ref: ./common.yaml#/$defs/Id}
-              operation_digest: {$ref: ./common.yaml#/$defs/Digest}
-              receipt: {$ref: ./common.yaml#/$defs/Receipt}
+              device_id:
+                anyOf:
+                - {$ref: ./common.yaml#/$defs/Id}
+                - {type: 'null'}
+              operation_digest:
+                anyOf:
+                - {$ref: ./common.yaml#/$defs/Digest}
+                - {type: 'null'}
+              receipt:
+                anyOf:
+                - {$ref: ./common.yaml#/$defs/Receipt}
+                - {type: 'null'}
+                description: Null for node-internal authorization history; such entries still advance the commit chain.
               proof: {$ref: ./common.yaml#/$defs/NodeSignature}
             required:
             - epoch

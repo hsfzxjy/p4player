@@ -59,6 +59,147 @@ paths:
         '429': {$ref: '#/components/responses/Error429'}
         '503': {$ref: '#/components/responses/Error503'}
         default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/devices/challenge:
+    post:
+      operationId: deviceChallenge
+      summary: Get a fresh device renewal challenge
+      description: Send to the active writer at a pinned origin. The caller needs no current bearer, and responses must not
+        reveal whether a device ID exists.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/DeviceChallengeRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeviceChallenge'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/devices/token:
+    post:
+      operationId: deviceToken
+      summary: Prove device-key possession and obtain an access token
+      description: Active writer verifies the same device grant, scope, epoch and unused nonce atomically. The access token
+        expires no more than 900 seconds after issuance.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/DeviceTokenRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/IssuedDevice'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/devices/pairing-invite:
+    post:
+      operationId: createDevicePairingInvite
+      summary: Record a one-use invitation digest
+      description: Verify the signed current owner command and expiry at the active writer. The digest is SHA-256 over the
+        32 raw secret bytes. Invitation lifetime is at most 15 minutes; no bearer or plaintext pairing secret is sent. Bind
+        an optional existing device ID only for same-key re-pairing.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/PairingInviteRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PairingInviteReceipt'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/devices/revoke:
+    post:
+      operationId: revokeDevice
+      summary: Revoke one enrolled installation
+      description: Verify the signed current owner command at the active writer. Commit the revocation and idempotent outcome
+        together.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/RevokeDeviceRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevokeDeviceReceipt'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
   /v1/federation/discover:
     post:
       operationId: discoverFederation
@@ -129,8 +270,8 @@ paths:
     post:
       operationId: searchLibrary
       summary: Search a certified complete library view at its stated checkpoint
-      description: Accepts the normal device credential or an unexpired writer-signed replica search grant.
-        Only the current writer may issue or renew grants; replica results are labeled and may lag.
+      description: Accepts the normal device credential or an unexpired writer-signed replica search grant. Only the current
+        writer may issue or renew grants; replica results are labeled and may lag.
       security:
       - deviceBearer: []
       - replicaSearchBearer: []
@@ -610,7 +751,11 @@ components:
         coverage:
           type: object
           properties:
-            kind: {enum: [complete, replica], description: A replica view is complete only at its stated checkpoint and may lag.}
+            kind:
+              enum:
+              - complete
+              - replica
+              description: A replica view is complete only at its stated checkpoint and may lag.
             checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
             ranking_profile: {type: string, minLength: 1, maxLength: 80, description: Ranking profile.}
           required:
@@ -632,7 +777,9 @@ components:
           properties:
             token: {type: string, minLength: 1, maxLength: 8192, description: Treat as a credential and never log.}
             expires_at: {type: string, format: date-time}
-          required: [token, expires_at]
+          required:
+          - token
+          - expires_at
       required:
       - coverage
       - hits
@@ -922,6 +1069,96 @@ components:
       - request_id
       - protocol
       - federation
+    DeviceChallengeRequest:
+      type: object
+      properties:
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+      required:
+      - device_id
+      additionalProperties: false
+    DeviceChallenge:
+      type: object
+      properties:
+        challenge_id: {$ref: ./common.yaml#/$defs/Id}
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        nonce: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: '32 random bytes, canonical unpadded base64url.'}
+        tenant_id: {$ref: ./common.yaml#/$defs/TenantId}
+        library_id: {$ref: ./common.yaml#/$defs/Id}
+        manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+        writer_node_id: {$ref: ./common.yaml#/$defs/Id}
+        writer_origin: {$ref: ./common.yaml#/$defs/Endpoint}
+        expires_at: {type: string, format: date-time}
+      required:
+      - challenge_id
+      - device_id
+      - nonce
+      - tenant_id
+      - library_id
+      - manifest_id
+      - writer_node_id
+      - writer_origin
+      - expires_at
+      additionalProperties: false
+    DeviceTokenRequest:
+      type: object
+      properties:
+        challenge: {$ref: '#/components/schemas/DeviceChallenge'}
+        device_proof: {$ref: ./common.yaml#/$defs/Signature}
+      required:
+      - challenge
+      - device_proof
+      additionalProperties: false
+    PairingInviteRequest:
+      type: object
+      properties:
+        command_id: {$ref: ./common.yaml#/$defs/Id}
+        invitation_id: {$ref: ./common.yaml#/$defs/Id}
+        invitation_secret_digest: {$ref: ./common.yaml#/$defs/Digest}
+        expires_at: {type: string, format: date-time}
+        existing_device_id: {$ref: ./common.yaml#/$defs/Id}
+        owner_signature: {$ref: ./common.yaml#/$defs/OwnerSignature}
+      required:
+      - command_id
+      - invitation_id
+      - invitation_secret_digest
+      - expires_at
+      - owner_signature
+      additionalProperties: false
+    PairingInviteReceipt:
+      type: object
+      properties:
+        command_id: {$ref: ./common.yaml#/$defs/Id}
+        invitation_id: {$ref: ./common.yaml#/$defs/Id}
+        expires_at: {type: string, format: date-time}
+      required:
+      - command_id
+      - invitation_id
+      - expires_at
+    RevokeDeviceRequest:
+      type: object
+      properties:
+        command_id: {$ref: ./common.yaml#/$defs/Id}
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        expires_at: {type: string, format: date-time}
+        owner_signature: {$ref: ./common.yaml#/$defs/OwnerSignature}
+      required:
+      - command_id
+      - device_id
+      - expires_at
+      - owner_signature
+      additionalProperties: false
+    RevokeDeviceReceipt:
+      type: object
+      properties:
+        command_id: {$ref: ./common.yaml#/$defs/Id}
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        commit_seq: {$ref: ./common.yaml#/$defs/Counter}
+        status: {const: revoked}
+      required:
+      - command_id
+      - device_id
+      - commit_seq
+      - status
   responses:
     Error400:
       description: Malformed JSON, envelope or query.
