@@ -127,7 +127,6 @@ class _DesktopTabStripState extends State<DesktopTabStrip> {
                                     alignment: Alignment.centerLeft,
                                     child: Text(
                                       tab.page.title,
-                                      style: windowsWorkspaceText,
                                       maxLines: 1,
                                       softWrap: false,
                                       overflow: TextOverflow.ellipsis,

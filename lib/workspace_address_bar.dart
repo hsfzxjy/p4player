@@ -281,7 +281,6 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
               child: TextBox(
                 key: const ValueKey('workspace-address'),
                 controller: input,
-                style: windowsWorkspaceText,
                 padding: widget.mobile
                     ? kTextBoxPadding
                     : const EdgeInsetsDirectional.fromSTEB(9, 3, 5, 3),

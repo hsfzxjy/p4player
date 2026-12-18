@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' as m;
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
@@ -13,6 +16,7 @@ import 'windows_window_chrome.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  if (Platform.isWindows) await loadWindowsUiFont();
 
   final settings = AppSettings(await SharedPreferences.getInstance());
   runApp(
@@ -45,10 +49,24 @@ class P4PlayerApp extends StatelessWidget {
       themeMode: settings.nightMode ? ThemeMode.dark : ThemeMode.light,
       theme: AppPalette.day.theme,
       darkTheme: AppPalette.night.theme,
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: AppPalette.of(context).systemUiStyle,
-        child: AppMotion(enabled: settings.animationsEnabled, child: child!),
-      ),
+      builder: (context, child) {
+        final body = AnnotatedRegion<SystemUiOverlayStyle>(
+          value: AppPalette.of(context).systemUiStyle,
+          child: AppMotion(enabled: settings.animationsEnabled, child: child!),
+        );
+        final font = appUiFontFamily;
+        if (font == null) return body;
+        return m.Theme(
+          data: m.ThemeData(
+            brightness: FluentTheme.of(context).brightness,
+            fontFamily: font,
+          ),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(fontFamily: font),
+            child: body,
+          ),
+        );
+      },
       home: home!,
     ),
     child: PageWorkspace(

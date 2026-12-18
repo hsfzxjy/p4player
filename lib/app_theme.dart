@@ -2,13 +2,18 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
-TextStyle? get windowsWorkspaceText =>
-    defaultTargetPlatform == TargetPlatform.windows
-    ? const TextStyle(
-        fontFamily: 'Segoe UI',
-        fontFamilyFallback: ['Microsoft YaHei UI'],
-      )
+const windowsUiFontFamily = 'P4player Noto Sans SC';
+const windowsUiFontAsset = 'fonts/NotoSansSC.ttf';
+
+String? get appUiFontFamily => defaultTargetPlatform == TargetPlatform.windows
+    ? windowsUiFontFamily
     : null;
+
+Future<void> loadWindowsUiFont() async {
+  final loader = FontLoader(windowsUiFontFamily)
+    ..addFont(rootBundle.load(windowsUiFontAsset));
+  await loader.load();
+}
 
 class AppPalette {
   const AppPalette._({
@@ -55,6 +60,7 @@ class AppPalette {
 
   FluentThemeData get theme => FluentThemeData(
     brightness: brightness,
+    fontFamily: appUiFontFamily,
     accentColor: Colors.blue,
     scaffoldBackgroundColor: background,
   );

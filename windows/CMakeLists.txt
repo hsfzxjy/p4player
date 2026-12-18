@@ -120,6 +120,17 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# Keep the Windows UI font out of mobile builds. Flutter loads it directly
+# from the runner's asset bundle before building the first frame.
+set(P4PLAYER_FONT_CACHE_DIR "${CMAKE_CURRENT_BINARY_DIR}/font-cache")
+install(CODE "
+  set(P4PLAYER_FONT_CACHE_DIR \"${P4PLAYER_FONT_CACHE_DIR}\")
+  include(\"${CMAKE_CURRENT_SOURCE_DIR}/ui_font.cmake\")
+  " COMPONENT Runtime)
+install(FILES "${P4PLAYER_FONT_CACHE_DIR}/NotoSansSC.ttf" fonts/OFL.txt
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/${FLUTTER_ASSET_DIR_NAME}/fonts"
+  COMPONENT Runtime)
+
 # Install the AOT library on non-Debug builds only.
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release

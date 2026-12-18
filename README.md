@@ -52,6 +52,8 @@ after changing native code, plugins, or manifests. For a local ARM64 phone
 APK, `flutter build apk --debug --no-pub --target-platform android-arm64`
 omits the other ABIs; keep the default multi-ABI build for broader testing.
 
+Windows bundles [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) for app UI text under the SIL Open Font License 1.1. The Windows build downloads the pinned font on first use, verifies its SHA-256, and reuses the verified build cache on subsequent builds. The font and its license are included in the Windows bundle; running the app does not require a download. Embedded webpages and native system dialogs keep their own fonts.
+
 For desktop distribution or manual copying, keep the Windows runner and its adjacent DLLs and `data/` directory together. The Android debug APK is for local testing.
 
 Self-hosted favorites sync and encrypted video support are not part of this build.

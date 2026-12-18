@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:p4player/app_theme.dart';
 import 'package:p4player/browser_history.dart';
 import 'package:p4player/workspace_address_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,6 +42,7 @@ void main() {
         final submitted = <String>[];
         await tester.pumpWidget(
           FluentApp(
+            theme: AppPalette.day.theme,
             home: SafeArea(
               child: Column(
                 children: [
@@ -100,18 +102,15 @@ void main() {
           of: field,
           matching: find.byType(EditableText),
         );
-        final title = tester.widget<Text>(find.text('Live Concert 6'));
-        final url = tester.widget<Text>(find.text('https://sample.example/6'));
+        TextStyle styleOf(Finder label) =>
+            DefaultTextStyle.of(tester.element(label)).style
+                .merge(tester.widget<Text>(label).style);
         for (final style in [
           tester.widget<EditableText>(editable).style,
-          title.style,
-          url.style,
+          styleOf(find.text('Live Concert 6')),
+          styleOf(find.text('https://sample.example/6')),
         ]) {
-          expect(style?.fontFamily, mobile ? isNull : 'Segoe UI');
-          expect(
-            style?.fontFamilyFallback,
-            mobile ? isNull : ['Microsoft YaHei UI'],
-          );
+          expect(style.fontFamily, mobile ? isNull : windowsUiFontFamily);
         }
         final bounds = tester.getRect(panel);
         expect(tester.getCenter(content), contentPosition);

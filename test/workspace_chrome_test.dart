@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/app_settings.dart';
+import 'package:p4player/app_theme.dart';
 import 'package:p4player/page_workspace.dart';
 import 'package:p4player/workspace_address_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,7 +14,10 @@ Future<void> setup(WidgetTester tester, TargetPlatform platform) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(
-    FluentApp(home: PageWorkspace(settings: AppSettings(prefs))),
+    FluentApp(
+      theme: AppPalette.day.theme,
+      home: PageWorkspace(settings: AppSettings(prefs)),
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -160,11 +164,10 @@ void main() {
       }
 
       expectAdjacent();
-      final tabTitle = tester.widget<Text>(
-        find.descendant(of: tabs, matching: find.text('Start')),
-      );
-      expect(tabTitle.style?.fontFamily, 'Segoe UI');
-      expect(tabTitle.style?.fontFamilyFallback, ['Microsoft YaHei UI']);
+      final tabTitle = find.descendant(of: tabs, matching: find.text('Start'));
+      final effective = DefaultTextStyle.of(tester.element(tabTitle)).style
+          .merge(tester.widget<Text>(tabTitle).style);
+      expect(effective.fontFamily, windowsUiFontFamily);
       expect(tester.getSize(tabs).height, 28);
       expect(tester.getSize(address).height, tester.getSize(tabs).height);
       final field = find.byKey(const ValueKey('workspace-address'));

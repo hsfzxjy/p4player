@@ -1,0 +1,31 @@
+# Restore the pinned, redistributable Windows UI font into the build cache.
+set(_font_hash "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da")
+set(_font_url "https://raw.githubusercontent.com/google/fonts/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf")
+
+file(MAKE_DIRECTORY "${P4PLAYER_FONT_CACHE_DIR}")
+file(LOCK "${P4PLAYER_FONT_CACHE_DIR}/download.lock" GUARD PROCESS TIMEOUT 150)
+
+set(_font "${P4PLAYER_FONT_CACHE_DIR}/NotoSansSC.ttf")
+if(EXISTS "${_font}")
+  file(SHA256 "${_font}" _cached_hash)
+  if(_cached_hash STREQUAL _font_hash)
+    return()
+  endif()
+endif()
+
+message(STATUS "Downloading the pinned Noto Sans SC font")
+set(_partial "${_font}.part")
+file(DOWNLOAD "${_font_url}" "${_partial}"
+  STATUS _download_status TLS_VERIFY ON TIMEOUT 120 INACTIVITY_TIMEOUT 30)
+list(GET _download_status 0 _download_code)
+if(NOT _download_code EQUAL 0)
+  file(REMOVE "${_partial}")
+  list(GET _download_status 1 _download_error)
+  message(FATAL_ERROR "Could not download Noto Sans SC: ${_download_error}")
+endif()
+file(SHA256 "${_partial}" _download_hash)
+if(NOT _download_hash STREQUAL _font_hash)
+  file(REMOVE "${_partial}")
+  message(FATAL_ERROR "Noto Sans SC download failed SHA-256 verification.")
+endif()
+file(RENAME "${_partial}" "${_font}")
