@@ -1,0 +1,814 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: P4player shared wire schemas
+$defs:
+  Id: {type: string, minLength: 1, maxLength: 128, description: 'Opaque, case-sensitive ID scoped by its field.'}
+  TenantId: {type: string, pattern: '^p4t1_[A-Za-z0-9_-]{43}$'}
+  VideoId: {type: string, format: uuid}
+  Counter:
+    type: string
+    pattern: ^(0|[1-9][0-9]{0,19})$
+    description: Canonical unsigned 64-bit decimal, maximum 18446744073709551615; never a JSON number.
+  Digest: {type: string, pattern: '^sha256:[a-f0-9]{64}$'}
+  PublicKey: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: Raw 32-byte Ed25519 public key in unpadded base64url.}
+  Signature: {type: string, pattern: '^[A-Za-z0-9_-]{86}$', description: Raw 64-byte Ed25519 signature in unpadded base64url.}
+  WebUrl:
+    type: string
+    format: uri
+    pattern: ^https?://
+    maxLength: 2048
+    description: Absolute HTTP(S) shareable URL; limit is also 2048 UTF-8 bytes. No userinfo or secret-bearing URL.
+  Endpoint:
+    type: string
+    format: uri
+    pattern: ^https://
+    maxLength: 2048
+    description: Normalized enrolled HTTPS origin; no credentials, path other than /, query or fragment.
+  Protocol:
+    type: object
+    properties:
+      major: {const: 1}
+      minor: {type: integer, minimum: 0, maximum: 65535}
+    required:
+    - major
+    - minor
+  Member:
+    type: object
+    properties:
+      node_id: {$ref: '#/$defs/Id'}
+      url: {$ref: '#/$defs/Endpoint'}
+      key: {$ref: '#/$defs/PublicKey'}
+    required:
+    - node_id
+    - url
+    - key
+  Manifest:
+    type: object
+    properties:
+      protocol: {$ref: '#/$defs/Protocol'}
+      tenant_id: {$ref: '#/$defs/TenantId'}
+      library_id: {$ref: '#/$defs/Id'}
+      epoch: {$ref: '#/$defs/Counter'}
+      previous:
+        anyOf:
+        - {$ref: '#/$defs/Digest'}
+        - {type: 'null'}
+      writer_node_id: {$ref: '#/$defs/Id'}
+      members:
+        type: array
+        items: {$ref: '#/$defs/Member'}
+        minItems: 1
+        maxItems: 5
+      discovery_url: {$ref: '#/$defs/Endpoint'}
+    required:
+    - protocol
+    - tenant_id
+    - library_id
+    - epoch
+    - previous
+    - writer_node_id
+    - members
+  OwnerSignature:
+    type: object
+    properties:
+      key_version: {$ref: '#/$defs/Counter'}
+      signature: {$ref: '#/$defs/Signature'}
+    required:
+    - key_version
+    - signature
+  OwnerManifest:
+    type: object
+    properties:
+      manifest: {$ref: '#/$defs/Manifest'}
+      owner_signature: {$ref: '#/$defs/OwnerSignature'}
+    required:
+    - manifest
+    - owner_signature
+  NodeSignature:
+    type: object
+    properties:
+      node_id: {$ref: '#/$defs/Id'}
+      signature: {$ref: '#/$defs/Signature'}
+    required:
+    - node_id
+    - signature
+  Charter:
+    type: object
+    properties:
+      tenant_id: {$ref: '#/$defs/TenantId'}
+      library_id: {$ref: '#/$defs/Id'}
+      genesis_key: {$ref: '#/$defs/PublicKey'}
+      registrar: {$ref: '#/$defs/Member'}
+      signature: {$ref: '#/$defs/Signature'}
+    required:
+    - tenant_id
+    - library_id
+    - genesis_key
+    - registrar
+    - signature
+  OwnerDelegation:
+    type: object
+    properties:
+      charter_digest: {$ref: '#/$defs/Digest'}
+      key_version: {$ref: '#/$defs/Counter'}
+      key: {$ref: '#/$defs/PublicKey'}
+      signature: {$ref: '#/$defs/Signature'}
+    required:
+    - charter_digest
+    - key_version
+    - key
+    - signature
+  Checkpoint:
+    type: object
+    properties:
+      commit_seq: {$ref: '#/$defs/Counter'}
+      digest: {$ref: '#/$defs/Digest'}
+    required:
+    - commit_seq
+    - digest
+  TransitionPlan:
+    type: object
+    properties:
+      job_id: {$ref: '#/$defs/Id'}
+      kind:
+        type: string
+        enum:
+        - handoff
+        - membership
+        - absorb
+      parent_manifest_id: {$ref: '#/$defs/Digest'}
+      successor: {$ref: '#/$defs/OwnerManifest'}
+      coordinator_node_id: {$ref: '#/$defs/Id'}
+      destination_node_id: {$ref: '#/$defs/Id'}
+      participant_ids:
+        type: array
+        items: {$ref: '#/$defs/Id'}
+        minItems: 1
+        maxItems: 10
+      source_ids:
+        type: array
+        items: {$ref: '#/$defs/Id'}
+        minItems: 0
+        maxItems: 5
+      owner_signature: {$ref: '#/$defs/OwnerSignature'}
+    required:
+    - job_id
+    - kind
+    - parent_manifest_id
+    - successor
+    - coordinator_node_id
+    - destination_node_id
+    - participant_ids
+    - source_ids
+    - owner_signature
+  FreezeReceipt:
+    type: object
+    properties:
+      plan_digest: {$ref: '#/$defs/Digest'}
+      checkpoint: {$ref: '#/$defs/Checkpoint'}
+      scope:
+        type: string
+        enum:
+        - library
+      proof: {$ref: '#/$defs/NodeSignature'}
+    required:
+    - plan_digest
+    - checkpoint
+    - scope
+    - proof
+  StagingReceipt:
+    type: object
+    properties:
+      plan_digest: {$ref: '#/$defs/Digest'}
+      staged_digest: {$ref: '#/$defs/Digest'}
+      covered_cuts:
+        type: array
+        items: {$ref: '#/$defs/FreezeReceipt'}
+        minItems: 1
+        maxItems: 10
+      proof: {$ref: '#/$defs/NodeSignature'}
+    required:
+    - plan_digest
+    - staged_digest
+    - covered_cuts
+    - proof
+  Decision:
+    oneOf:
+    - type: object
+      properties:
+        plan_digest: {$ref: '#/$defs/Digest'}
+        decision: {const: commit}
+        freeze_receipts:
+          type: array
+          items: {$ref: '#/$defs/FreezeReceipt'}
+          minItems: 1
+          maxItems: 10
+        staging_receipt: {$ref: '#/$defs/StagingReceipt'}
+        proof: {$ref: '#/$defs/NodeSignature'}
+      required:
+      - plan_digest
+      - decision
+      - freeze_receipts
+      - staging_receipt
+      - proof
+    - type: object
+      properties:
+        plan_digest: {$ref: '#/$defs/Digest'}
+        decision: {const: abort}
+        proof: {$ref: '#/$defs/NodeSignature'}
+      required:
+      - plan_digest
+      - decision
+      - proof
+  DecisionAck:
+    type: object
+    properties:
+      plan_digest: {$ref: '#/$defs/Digest'}
+      decision:
+        type: string
+        enum:
+        - commit
+        - abort
+      proof: {$ref: '#/$defs/NodeSignature'}
+    required:
+    - plan_digest
+    - decision
+    - proof
+  ReleaseCertificate:
+    type: object
+    properties:
+      plan_digest: {$ref: '#/$defs/Digest'}
+      decision_acks:
+        type: array
+        items: {$ref: '#/$defs/DecisionAck'}
+        minItems: 1
+        maxItems: 10
+      proof: {$ref: '#/$defs/NodeSignature'}
+    required:
+    - plan_digest
+    - decision_acks
+    - proof
+  ActivationProof:
+    oneOf:
+    - type: object
+      properties:
+        kind: {const: genesis}
+        charter_digest: {$ref: '#/$defs/Digest'}
+        checkpoint: {$ref: '#/$defs/Checkpoint'}
+        votes:
+          type: array
+          items: {$ref: '#/$defs/NodeSignature'}
+          minItems: 1
+          maxItems: 5
+        enrollment_receipts:
+          type: array
+          items: {$ref: '#/$defs/NodeSignature'}
+          minItems: 1
+          maxItems: 5
+      required:
+      - kind
+      - charter_digest
+      - checkpoint
+      - votes
+      - enrollment_receipts
+    - type: object
+      properties:
+        kind: {const: successor}
+        plan: {$ref: '#/$defs/TransitionPlan'}
+        decision: {$ref: '#/$defs/Decision'}
+      required:
+      - kind
+      - plan
+      - decision
+  Federation:
+    type: object
+    properties:
+      manifest: {$ref: '#/$defs/Manifest'}
+      owner_signature: {$ref: '#/$defs/OwnerSignature'}
+      activation_proof: {$ref: '#/$defs/ActivationProof'}
+      release_certificate: {$ref: '#/$defs/ReleaseCertificate'}
+    required:
+    - manifest
+    - owner_signature
+    - activation_proof
+  Problem:
+    type: object
+    properties:
+      type: {type: string, format: uri-reference}
+      title: {type: string, minLength: 1, maxLength: 256, description: Human-readable problem summary.}
+      status: {type: integer, minimum: 400, maximum: 599}
+      code: {type: string, pattern: '^[a-z][a-z0-9_]*$'}
+      request_id: {$ref: '#/$defs/Id'}
+      detail: {type: string, minLength: 1, maxLength: 1024, description: 'Safe human-readable detail, without private payloads.'}
+      retry_after_seconds: {type: integer, minimum: 0, maximum: 86400}
+      successor: {$ref: '#/$defs/Federation'}
+      bootstrap_hint:
+        type: string
+        enum:
+        - search
+        - snapshot
+        - rediscover
+    required:
+    - type
+    - title
+    - status
+    - code
+    - request_id
+  Resolution:
+    type: object
+    properties:
+      width: {type: integer, minimum: 1, maximum: 65535}
+      height: {type: integer, minimum: 1, maximum: 65535}
+    required:
+    - width
+    - height
+  TitleRevision:
+    type: object
+    properties:
+      revision_id: {$ref: '#/$defs/Id'}
+      parents:
+        type: array
+        items: {$ref: '#/$defs/Id'}
+        minItems: 0
+        maxItems: 32
+      text: {type: string, minLength: 1, maxLength: 1024, description: Live title text.}
+      origin:
+        type: string
+        enum:
+        - user
+        - extracted
+      selected: {type: boolean}
+    required:
+    - revision_id
+    - parents
+    - text
+    - origin
+  ContextRevision:
+    type: object
+    properties:
+      passage_id: {$ref: '#/$defs/Id'}
+      revision_id: {$ref: '#/$defs/Id'}
+      parents:
+        type: array
+        items: {$ref: '#/$defs/Id'}
+        minItems: 0
+        maxItems: 32
+      text: {type: string, minLength: 1, maxLength: 8192, description: Context text. Enforce the additional 8192 UTF-8 byte
+          limit.}
+      origin:
+        type: string
+        enum:
+        - user
+        - extracted
+    required:
+    - passage_id
+    - revision_id
+    - parents
+    - text
+    - origin
+  PlaybackSource:
+    type: object
+    properties:
+      source_id: {$ref: '#/$defs/Id'}
+      revision_id: {$ref: '#/$defs/Id'}
+      parents:
+        type: array
+        items: {$ref: '#/$defs/Id'}
+        minItems: 0
+        maxItems: 32
+      kind:
+        type: string
+        minLength: 1
+        maxLength: 64
+        description: v1 writes allow direct_media and web_page only. Skip unrecognized read-side kinds.
+      url: {$ref: '#/$defs/WebUrl'}
+    required:
+    - source_id
+    - revision_id
+    - parents
+    - kind
+    - url
+  Video:
+    type: object
+    properties:
+      video_id: {$ref: '#/$defs/VideoId'}
+      title: {type: string, minLength: 1, maxLength: 1024, description: Chosen visible title.}
+      title_revisions:
+        type: array
+        items: {$ref: '#/$defs/TitleRevision'}
+        minItems: 0
+        maxItems: 128
+      contexts:
+        type: array
+        items: {$ref: '#/$defs/ContextRevision'}
+        minItems: 0
+        maxItems: 256
+      duration_ms: {$ref: '#/$defs/Counter'}
+      resolution: {$ref: '#/$defs/Resolution'}
+      page_url: {$ref: '#/$defs/WebUrl'}
+      playback_sources:
+        type: array
+        items: {$ref: '#/$defs/PlaybackSource'}
+        minItems: 0
+        maxItems: 8
+      favorite_generation: {$ref: '#/$defs/Id'}
+      aliases:
+        type: array
+        items: {$ref: '#/$defs/VideoId'}
+        minItems: 0
+        maxItems: 256
+    required:
+    - video_id
+    - title
+    - title_revisions
+    - contexts
+  WritePlaybackSource:
+    allOf:
+    - {$ref: '#/$defs/PlaybackSource'}
+    - properties:
+        kind:
+          type: string
+          enum:
+          - direct_media
+          - web_page
+  Operation:
+    oneOf:
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: video.upsert}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            title: {type: string, minLength: 1, maxLength: 1024, description: Extracted or user-supplied seed title.}
+            page_url: {$ref: '#/$defs/WebUrl'}
+            duration_ms: {$ref: '#/$defs/Counter'}
+            resolution: {$ref: '#/$defs/Resolution'}
+          required:
+          - title
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: video.merge}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            target_id: {$ref: '#/$defs/VideoId'}
+          required:
+          - target_id
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: title.set}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            revision: {$ref: '#/$defs/TitleRevision'}
+          required:
+          - revision
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: context.add}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            passage_id: {$ref: '#/$defs/Id'}
+            text: {type: string, minLength: 1, maxLength: 8192, description: 'Context, at most 8192 UTF-8 bytes.'}
+            origin:
+              type: string
+              enum:
+              - user
+              - extracted
+          required:
+          - passage_id
+          - text
+          - origin
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: context.revise}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            revision: {$ref: '#/$defs/ContextRevision'}
+          required:
+          - revision
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: context.remove}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            passage_id: {$ref: '#/$defs/Id'}
+            observed_heads:
+              type: array
+              items: {$ref: '#/$defs/Id'}
+              minItems: 1
+              maxItems: 32
+          required:
+          - passage_id
+          - observed_heads
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: playback_source.set}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            source: {$ref: '#/$defs/WritePlaybackSource'}
+          required:
+          - source
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: playback_source.remove}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            source_id: {$ref: '#/$defs/Id'}
+            observed_heads:
+              type: array
+              items: {$ref: '#/$defs/Id'}
+              minItems: 1
+              maxItems: 32
+          required:
+          - source_id
+          - observed_heads
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: favorite.add}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            generation: {$ref: '#/$defs/Id'}
+            observed_tombstone: {$ref: '#/$defs/Id'}
+          required:
+          - generation
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: favorite.remove}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            generation: {$ref: '#/$defs/Id'}
+          required:
+          - generation
+          additionalProperties: false
+      required:
+      - op_id
+      - kind
+      - video_id
+      - payload
+      additionalProperties: false
+  Receipt:
+    type: object
+    properties:
+      op_id: {$ref: '#/$defs/Id'}
+      status:
+        type: string
+        enum:
+        - applied
+        - duplicate
+        - conflict
+        - rejected
+      commit_seq: {$ref: '#/$defs/Counter'}
+      canonical_video_id: {$ref: '#/$defs/VideoId'}
+      code: {type: string, minLength: 1, maxLength: 80, description: Stable item outcome code.}
+      prior_status:
+        type: string
+        enum:
+        - applied
+        - conflict
+        - rejected
+    required:
+    - op_id
+    - status
+  Change:
+    oneOf:
+    - type: object
+      properties:
+        commit_seq: {$ref: '#/$defs/Counter'}
+        kind: {const: video.upsert}
+        video: {$ref: '#/$defs/Video'}
+      required:
+      - commit_seq
+      - kind
+      - video
+    - type: object
+      properties:
+        commit_seq: {$ref: '#/$defs/Counter'}
+        kind: {const: video.remove}
+        video_id: {$ref: '#/$defs/VideoId'}
+      required:
+      - commit_seq
+      - kind
+      - video_id
+    - type: object
+      properties:
+        commit_seq: {$ref: '#/$defs/Counter'}
+        kind: {const: alias.set}
+        alias: {$ref: '#/$defs/VideoId'}
+        target: {$ref: '#/$defs/VideoId'}
+      required:
+      - commit_seq
+      - kind
+      - alias
+      - target
+    - type: object
+      properties:
+        commit_seq: {$ref: '#/$defs/Counter'}
+        kind: {const: favorite.tombstone}
+        video_id: {$ref: '#/$defs/VideoId'}
+        generation: {$ref: '#/$defs/Id'}
+      required:
+      - commit_seq
+      - kind
+      - video_id
+      - generation
+  PeerSnapshotRecord:
+    oneOf:
+    - type: object
+      properties:
+        kind: {const: header}
+        manifest_id: {$ref: '#/$defs/Digest'}
+        checkpoint: {$ref: '#/$defs/Checkpoint'}
+        oldest_supported_seq: {$ref: '#/$defs/Counter'}
+      required:
+      - kind
+      - manifest_id
+      - checkpoint
+      - oldest_supported_seq
+    - type: object
+      properties:
+        kind: {const: video}
+        video: {$ref: '#/$defs/Video'}
+      required:
+      - kind
+      - video
+    - type: object
+      properties:
+        kind: {const: alias}
+        alias: {$ref: '#/$defs/VideoId'}
+        target: {$ref: '#/$defs/VideoId'}
+      required:
+      - kind
+      - alias
+      - target
+    - type: object
+      properties:
+        kind: {const: favorite_tombstone}
+        video_id: {$ref: '#/$defs/VideoId'}
+        generation: {$ref: '#/$defs/Id'}
+      required:
+      - kind
+      - video_id
+      - generation
+    - type: object
+      properties:
+        kind: {const: fragment_tombstone}
+        video_id: {$ref: '#/$defs/VideoId'}
+        fragment_kind:
+          enum:
+          - context
+          - playback_source
+        fragment_id: {$ref: '#/$defs/Id'}
+        revision_ids:
+          type: array
+          items: {$ref: '#/$defs/Id'}
+          maxItems: 32
+      required:
+      - kind
+      - video_id
+      - fragment_kind
+      - fragment_id
+      - revision_ids
+    - type: object
+      properties:
+        kind: {const: operation_receipt}
+        device_id: {$ref: '#/$defs/Id'}
+        operation_digest: {$ref: '#/$defs/Digest'}
+        receipt: {$ref: '#/$defs/Receipt'}
+      required:
+      - kind
+      - device_id
+      - operation_digest
+      - receipt
+    - type: object
+      properties:
+        kind: {const: device_grant}
+        device_id: {$ref: '#/$defs/Id'}
+        public_key: {$ref: '#/$defs/PublicKey'}
+        scopes:
+          type: array
+          items: {$ref: '#/$defs/Id'}
+          maxItems: 32
+        revoked: {type: boolean}
+      required:
+      - kind
+      - device_id
+      - public_key
+      - scopes
+      - revoked
+    - type: object
+      properties:
+        kind: {const: owner_delegation}
+        delegation: {$ref: '#/$defs/OwnerDelegation'}
+      required:
+      - kind
+      - delegation
+    - type: object
+      properties:
+        kind: {const: retirement_fence}
+        node_id: {$ref: '#/$defs/Id'}
+        epoch: {$ref: '#/$defs/Counter'}
+        successor_manifest_id: {$ref: '#/$defs/Digest'}
+      required:
+      - kind
+      - node_id
+      - epoch
+      - successor_manifest_id
+    - type: object
+      properties:
+        kind: {const: lineage}
+        charter: {$ref: '#/$defs/Charter'}
+        federation: {$ref: '#/$defs/Federation'}
+      required:
+      - kind
+      - charter
+      - federation

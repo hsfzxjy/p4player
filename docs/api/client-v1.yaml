@@ -1,0 +1,1004 @@
+openapi: 3.1.1
+info:
+  title: P4player Client API
+  version: 1.0.0-draft
+  description: Review draft. Semantics and cross-field checks are in ../sync-federation-spec.md and README.md.
+paths:
+  /v1/enrollment/challenge:
+    post:
+      operationId: enrollmentChallenge
+      summary: Issue a scoped enrollment challenge
+      description: The HTTPS body carries the invitation; no existing device bearer is required.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnrollmentChallengeRequest'}
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnrollmentChallengeResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/enrollment/claim:
+    post:
+      operationId: enrollmentClaim
+      summary: Redeem an invitation or retry its bound claim
+      description: For new_tenant require owner and initial-device proofs; existing_tenant requires owner proof and returns
+        no device credential; pair_device requires possession proof for the new device and verified pairing authorization.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EnrollmentClaimRequest'}
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EnrollmentClaimResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/federation/discover:
+    post:
+      operationId: discoverFederation
+      summary: Discover a signed current or successor manifest
+      description: Pinned discovery endpoint; returns signed topology only, never catalog data. Caller validates continuity
+        from the pinned charter and known manifest.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DiscoveryRequest'}
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DiscoveryResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/capabilities:
+    post:
+      operationId: capabilities
+      summary: Get supported capabilities and request limits
+      description: Enrolled device with operation scope.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties: {}
+                    required: []
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/search:
+    post:
+      operationId: searchLibrary
+      summary: Search a certified complete library view
+      description: Enrolled device with operation scope.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/SearchRequest'}
+                required:
+                - body
+            example:
+              request_id: request-1
+              protocol: {major: 1, minor: 0}
+              federation:
+                manifest:
+                  protocol: {major: 1, minor: 0}
+                  tenant_id: p4t1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  library_id: library-x
+                  epoch: '1'
+                  previous: null
+                  writer_node_id: node-b
+                  members:
+                  - {node_id: node-a, url: 'https://a.example.test', key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA}
+                  - {node_id: node-b, url: 'https://b.example.test', key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA}
+                owner_signature:
+                  key_version: '1'
+                  signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                activation_proof:
+                  kind: genesis
+                  charter_digest: sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+                  checkpoint: {commit_seq: '0', digest: 'sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'}
+                  votes:
+                  - node_id: node-a
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  - node_id: node-b
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  enrollment_receipts:
+                  - node_id: node-a
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  - node_id: node-b
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+              body: {query: 猫 AND 纪录片 OR 自然, limit: 30, cursor: null}
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchResponse'}
+              example:
+                coverage:
+                  kind: complete
+                  checkpoint: {commit_seq: '121', digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}
+                  ranking_profile: fts-v1
+                hits:
+                - video_id: 9bf751cc-032c-448d-9558-7d3099724abe
+                  title: 城市里的猫
+                  matches:
+                  - {field: title, text: 猫}
+                  - {field: context, text: 纪录片}
+                next_cursor: null
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/videos/get:
+    post:
+      operationId: getVideos
+      summary: Look up full video records
+      description: Enrolled device with operation scope.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/LookupRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LookupResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/sync/push:
+    post:
+      operationId: pushChanges
+      summary: Submit ordered durable operations
+      description: Validate batch framing and size before work. Report semantic outcomes per operation in input order. Success
+        does not wait for a replica.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/PushRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PushResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/sync/pull:
+    post:
+      operationId: pullChanges
+      summary: Read a page of ordered committed changes
+      description: Enrolled device with operation scope.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/PullRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PullResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/sync/snapshot:
+    post:
+      operationId: readSnapshot
+      summary: Read a page of a pinned metadata snapshot
+      description: Enrolled device with operation scope.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/SnapshotRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SnapshotResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/federation/jobs/start:
+    post:
+      operationId: startFederationJob
+      summary: Start an owner-signed transition
+      description: Active owner authorization and signed plan required. Same ID plus identical plan is idempotent.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      plan: {$ref: ./common.yaml#/$defs/TransitionPlan}
+                    required:
+                    - plan
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobStatusResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/federation/jobs/status:
+    post:
+      operationId: getFederationJob
+      summary: Read a transition job without resuming it
+      description: Enrolled device with operation scope.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      job_id: {$ref: ./common.yaml#/$defs/Id}
+                    required:
+                    - job_id
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobStatusResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /v1/federation/jobs/control:
+    post:
+      operationId: controlFederationJob
+      summary: Resume a job or request a safe abort
+      description: Active owner authorization required. Abort is conditional on absence of a durable COMMIT.
+      security:
+      - deviceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/ClientEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      job_id: {$ref: ./common.yaml#/$defs/Id}
+                      command_id: {$ref: ./common.yaml#/$defs/Id}
+                      command:
+                        type: string
+                        enum:
+                        - resume
+                        - request_abort
+                      owner_signature: {$ref: ./common.yaml#/$defs/OwnerSignature}
+                    required:
+                    - job_id
+                    - command_id
+                    - command
+                    - owner_signature
+                required:
+                - body
+      responses:
+        '200':
+          description: Successful response.
+          headers:
+            Cache-Control: {$ref: '#/components/headers/Cache-Control'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JobStatusResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+components:
+  securitySchemes:
+    deviceBearer:
+      type: http
+      scheme: bearer
+      description: Short-lived tenant/library-audience-bound credential; opaque to protocol consumers.
+  schemas:
+    Capabilities:
+      type: object
+      properties:
+        protocols:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/Protocol}
+          minItems: 1
+          maxItems: 16
+        operations:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 80, description: Supported operation identifier.}
+          minItems: 0
+          maxItems: 64
+        features:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 80, description: Advertised optional capability.}
+          minItems: 0
+          maxItems: 64
+        manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+        server_profile: {type: string, minLength: 1, maxLength: 80, description: Server implementation profile.}
+        ranking_profile: {type: string, minLength: 1, maxLength: 80, description: Search ordering profile.}
+        playback_source_kinds:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 64, description: Playback source kind.}
+          minItems: 0
+          maxItems: 32
+        mutation_kinds:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 64, description: Supported mutation kind.}
+          minItems: 0
+          maxItems: 64
+        limits:
+          type: object
+          properties:
+            members: {type: integer, minimum: 1, maximum: 5}
+            search_results: {type: integer, minimum: 1, maximum: 100}
+            push_operations: {type: integer, minimum: 1, maximum: 100}
+            push_decoded_bytes: {type: integer, minimum: 1, maximum: 524288}
+            pull_changes: {type: integer, minimum: 1, maximum: 200}
+            pull_target_bytes: {type: integer, minimum: 1, maximum: 524288}
+            query_scalars: {type: integer, minimum: 1, maximum: 256}
+            passage_bytes: {type: integer, minimum: 1, maximum: 8192}
+            playback_sources: {type: integer, minimum: 1, maximum: 8}
+            playback_url_bytes: {type: integer, minimum: 1, maximum: 2048}
+          required:
+          - members
+          - search_results
+          - push_operations
+          - push_decoded_bytes
+          - pull_changes
+          - pull_target_bytes
+          - query_scalars
+          - passage_bytes
+          - playback_sources
+          - playback_url_bytes
+      required:
+      - protocols
+      - operations
+      - features
+      - manifest_id
+      - server_profile
+      - ranking_profile
+      - playback_source_kinds
+      - mutation_kinds
+      - limits
+    SearchRequest:
+      type: object
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Plain or positive AND/OR query as defined in the behavioral spec; maximum 256 Unicode scalars, not
+            UTF-16 units.
+        collection_id: {$ref: ./common.yaml#/$defs/Id}
+        limit: {type: integer, minimum: 1, maximum: 100, default: 50}
+        cursor:
+          anyOf:
+          - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
+          - {type: 'null'}
+      required:
+      - query
+    SearchHit:
+      type: object
+      properties:
+        video_id: {$ref: ./common.yaml#/$defs/VideoId}
+        title: {type: string, minLength: 1, maxLength: 1024, description: Display title.}
+        page_url: {$ref: ./common.yaml#/$defs/WebUrl}
+        duration_ms: {$ref: ./common.yaml#/$defs/Counter}
+        resolution: {$ref: ./common.yaml#/$defs/Resolution}
+        playback_availability:
+          type: string
+          enum:
+          - available
+          - metadata_only
+        matches:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                enum:
+                - title
+                - alias
+                - context
+              text: {type: string, minLength: 1, maxLength: 512, description: 'Plain-text excerpt, not HTML.'}
+            required:
+            - field
+            - text
+          minItems: 0
+          maxItems: 8
+      required:
+      - video_id
+      - title
+      - matches
+    SearchResponse:
+      type: object
+      properties:
+        coverage:
+          type: object
+          properties:
+            kind: {const: complete}
+            checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+            ranking_profile: {type: string, minLength: 1, maxLength: 80, description: Ranking profile.}
+          required:
+          - kind
+          - checkpoint
+          - ranking_profile
+        hits:
+          type: array
+          items: {$ref: '#/components/schemas/SearchHit'}
+          minItems: 0
+          maxItems: 100
+        next_cursor:
+          anyOf:
+          - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
+          - {type: 'null'}
+      required:
+      - coverage
+      - hits
+      - next_cursor
+    LookupRequest:
+      type: object
+      properties:
+        video_ids:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/VideoId}
+          minItems: 1
+          maxItems: 100
+      required:
+      - video_ids
+    LookupResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            oneOf:
+            - type: object
+              properties:
+                requested_id: {$ref: ./common.yaml#/$defs/VideoId}
+                status: {const: found}
+                video: {$ref: ./common.yaml#/$defs/Video}
+              required:
+              - requested_id
+              - status
+              - video
+            - type: object
+              properties:
+                requested_id: {$ref: ./common.yaml#/$defs/VideoId}
+                status:
+                  type: string
+                  enum:
+                  - missing
+                  - restricted
+              required:
+              - requested_id
+              - status
+          minItems: 0
+          maxItems: 100
+      required:
+      - results
+    PushRequest:
+      type: object
+      properties:
+        operations:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/Operation}
+          minItems: 1
+          maxItems: 100
+      required:
+      - operations
+    PushResponse:
+      type: object
+      properties:
+        receipts:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/Receipt}
+          minItems: 1
+          maxItems: 100
+        high_water_mark: {$ref: ./common.yaml#/$defs/Counter}
+      required:
+      - receipts
+      - high_water_mark
+    PullRequest:
+      type: object
+      properties:
+        cursor:
+          anyOf:
+          - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
+          - {type: 'null'}
+        collection_id: {$ref: ./common.yaml#/$defs/Id}
+        limit: {type: integer, minimum: 1, maximum: 200}
+        target_bytes: {type: integer, minimum: 1, maximum: 524288}
+      required: []
+    PullResponse:
+      type: object
+      properties:
+        changes:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/Change}
+          minItems: 0
+          maxItems: 200
+        high_water_mark: {$ref: ./common.yaml#/$defs/Counter}
+        next_cursor:
+          anyOf:
+          - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
+          - {type: 'null'}
+        has_more: {type: boolean}
+      required:
+      - changes
+      - high_water_mark
+      - next_cursor
+      - has_more
+    SnapshotRequest:
+      type: object
+      properties:
+        cursor:
+          anyOf:
+          - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
+          - {type: 'null'}
+        collection_id: {$ref: ./common.yaml#/$defs/Id}
+        limit: {type: integer, minimum: 1, maximum: 200}
+        target_bytes: {type: integer, minimum: 1, maximum: 524288}
+      required: []
+    SnapshotResponse:
+      type: object
+      properties:
+        base_checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+        videos:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/Video}
+          minItems: 0
+          maxItems: 200
+        next_cursor:
+          anyOf:
+          - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
+          - {type: 'null'}
+        has_more: {type: boolean}
+      required:
+      - base_checkpoint
+      - videos
+      - next_cursor
+      - has_more
+    JobStatusResponse:
+      type: object
+      properties:
+        job_id: {$ref: ./common.yaml#/$defs/Id}
+        plan_digest: {$ref: ./common.yaml#/$defs/Digest}
+        phase:
+          type: string
+          enum:
+          - planned
+          - freezing
+          - transferring
+          - staging
+          - decided
+          - releasing
+          - complete
+          - aborted
+        blockers:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 80, description: Safe blocker code.}
+          minItems: 0
+          maxItems: 20
+        decision: {$ref: ./common.yaml#/$defs/Decision}
+        release_certificate: {$ref: ./common.yaml#/$defs/ReleaseCertificate}
+        safe_to_stop_source: {type: boolean}
+      required:
+      - job_id
+      - plan_digest
+      - phase
+      - blockers
+      - safe_to_stop_source
+    EnrollmentChallengeRequest:
+      type: object
+      properties:
+        claim_id: {$ref: ./common.yaml#/$defs/Id}
+        purpose:
+          type: string
+          enum:
+          - new_tenant
+          - existing_tenant
+          - pair_device
+        invitation: {type: string, minLength: 1, maxLength: 2048, description: One-time scoped invitation secret; never log.}
+      required:
+      - claim_id
+      - purpose
+      - invitation
+    EnrollmentChallengeResponse:
+      type: object
+      properties:
+        claim_id: {$ref: ./common.yaml#/$defs/Id}
+        challenge_id: {$ref: ./common.yaml#/$defs/Id}
+        invitation_id: {$ref: ./common.yaml#/$defs/Id}
+        purpose:
+          type: string
+          enum:
+          - new_tenant
+          - existing_tenant
+          - pair_device
+        destination_node_id: {$ref: ./common.yaml#/$defs/Id}
+        destination_origin: {$ref: ./common.yaml#/$defs/Endpoint}
+        nonce: {type: string, minLength: 1, maxLength: 128, description: Fresh server nonce (unpadded base64url).}
+        expires_at: {type: string, format: date-time}
+      required:
+      - claim_id
+      - challenge_id
+      - invitation_id
+      - purpose
+      - destination_node_id
+      - destination_origin
+      - nonce
+      - expires_at
+    EnrollmentClaimRequest:
+      type: object
+      properties:
+        challenge: {$ref: '#/components/schemas/EnrollmentChallengeResponse'}
+        tenant_id: {$ref: ./common.yaml#/$defs/TenantId}
+        library_id: {$ref: ./common.yaml#/$defs/Id}
+        charter: {$ref: ./common.yaml#/$defs/Charter}
+        charter_digest: {$ref: ./common.yaml#/$defs/Digest}
+        owner_key_version: {$ref: ./common.yaml#/$defs/Counter}
+        owner_delegations:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/OwnerDelegation}
+          minItems: 0
+          maxItems: 64
+        owner_proof: {$ref: ./common.yaml#/$defs/Signature}
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        device_key: {$ref: ./common.yaml#/$defs/PublicKey}
+        device_proof: {$ref: ./common.yaml#/$defs/Signature}
+      required:
+      - challenge
+      - tenant_id
+      - library_id
+      - charter
+      - charter_digest
+      - owner_key_version
+      - owner_delegations
+    IssuedDevice:
+      type: object
+      properties:
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        access_token:
+          type: string
+          minLength: 1
+          maxLength: 8192
+          description: Short-lived bearer secret; do not log, relay to peers, or cache in replay receipts.
+        expires_at: {type: string, format: date-time}
+      required:
+      - device_id
+      - access_token
+      - expires_at
+    EnrollmentClaimResponse:
+      oneOf:
+      - type: object
+        properties:
+          status: {const: active}
+          claim_id: {$ref: ./common.yaml#/$defs/Id}
+          federation: {$ref: ./common.yaml#/$defs/Federation}
+          device: {$ref: '#/components/schemas/IssuedDevice'}
+        required:
+        - status
+        - claim_id
+        - federation
+        - device
+      - type: object
+        properties:
+          status: {const: admitted_pending_membership}
+          claim_id: {$ref: ./common.yaml#/$defs/Id}
+          tenant_id: {$ref: ./common.yaml#/$defs/TenantId}
+          library_id: {$ref: ./common.yaml#/$defs/Id}
+          member: {$ref: ./common.yaml#/$defs/Member}
+        required:
+        - status
+        - claim_id
+        - tenant_id
+        - library_id
+        - member
+    DiscoveryRequest:
+      type: object
+      properties:
+        tenant_id: {$ref: ./common.yaml#/$defs/TenantId}
+        library_id: {$ref: ./common.yaml#/$defs/Id}
+        known_manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+      required:
+      - tenant_id
+      - library_id
+      - known_manifest_id
+    DiscoveryResponse:
+      type: object
+      properties:
+        federation: {$ref: ./common.yaml#/$defs/Federation}
+      required:
+      - federation
+    ClientEnvelope:
+      type: object
+      properties:
+        request_id: {$ref: ./common.yaml#/$defs/Id}
+        protocol: {$ref: ./common.yaml#/$defs/Protocol}
+        federation: {$ref: ./common.yaml#/$defs/Federation}
+      required:
+      - request_id
+      - protocol
+      - federation
+  responses:
+    Error400:
+      description: Malformed JSON, envelope or query.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error401:
+      description: Missing, invalid or expired authentication or bootstrap proof.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error403:
+      description: Authenticated caller is not authorized for this operation.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error409:
+      description: Conflicting operation, stale cursor, or stale/untrusted topology.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error423:
+      description: The library is temporarily fenced or locked.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error429:
+      description: Request or tenant/device/IP quota exceeded.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error503:
+      description: Required authority or certified coverage is unavailable.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    ErrorDefault:
+      description: Other protocol or HTTP failure.
+      headers:
+        Cache-Control:
+          schema: {type: string, const: no-store}
+        Retry-After:
+          schema: {type: string}
+          description: HTTP retry hint when applicable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+  headers:
+    Cache-Control:
+      required: true
+      schema: {type: string, const: no-store}

@@ -1,0 +1,972 @@
+openapi: 3.1.1
+info:
+  title: P4player Federation Peer API
+  version: 1.0.0-draft
+  description: 'Tenant-scoped server-to-server calls over HTTPS. Required signature profile and semantic checks: README.md
+    and ../sync-federation-spec.md.'
+paths:
+  /federation/v1/status:
+    post:
+      operationId: peerStatus
+      summary: Return signed local epoch and coverage
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties: {}
+                    required: []
+                required:
+                - body
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StatusResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/forward:
+    post:
+      operationId: forwardOperation
+      summary: Forward one operation or attest a replica read
+      description: Receiver must be the active writer. Forward only once. Bind the authenticated original device and request
+        digest to the delegation; never send the client bearer.
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/ForwardRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ForwardResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/commits/offer:
+    post:
+      operationId: offerCommits
+      summary: Offer a committed replica catch-up target
+      description: Optional advertised capability. No acknowledgement implies durable replication.
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+                    required:
+                    - checkpoint
+                required:
+                - body
+            example:
+              request_id: request-1
+              protocol: {major: 1, minor: 0}
+              federation:
+                manifest:
+                  protocol: {major: 1, minor: 0}
+                  tenant_id: p4t1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  library_id: library-x
+                  epoch: '1'
+                  previous: null
+                  writer_node_id: node-b
+                  members:
+                  - {node_id: node-a, url: 'https://a.example.test', key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA}
+                  - {node_id: node-b, url: 'https://b.example.test', key: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA}
+                owner_signature:
+                  key_version: '1'
+                  signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                activation_proof:
+                  kind: genesis
+                  charter_digest: sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+                  checkpoint: {commit_seq: '0', digest: 'sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'}
+                  votes:
+                  - node_id: node-a
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  - node_id: node-b
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  enrollment_receipts:
+                  - node_id: node-a
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                  - node_id: node-b
+                    signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+              sender_node_id: node-b
+              receiver_node_id: node-a
+              delegation:
+                delegation_id: delegation-1
+                tenant_id: p4t1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                library_id: library-x
+                issuer_node_id: node-b
+                sender_node_id: node-b
+                receiver_node_id: node-a
+                manifest_id: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+                operation_id: offerCommits
+                expires_at: '2030-01-01T00:00:05Z'
+                scope: replica:offer
+                signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+              body:
+                checkpoint: {commit_seq: '121', digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - accepted
+                    - coalesced
+                    - declined
+                required:
+                - status
+              example: {status: accepted}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/commits/pull:
+    post:
+      operationId: pullPeerCommits
+      summary: Fetch a contiguous certified commit range
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      after: {$ref: ./common.yaml#/$defs/Checkpoint}
+                      through: {$ref: ./common.yaml#/$defs/Checkpoint}
+                      limit: {type: integer, minimum: 1, maximum: 200}
+                      target_bytes: {type: integer, minimum: 1, maximum: 524288}
+                    required:
+                    - after
+                required:
+                - body
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PullCommitsResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/snapshot/manifest:
+    post:
+      operationId: peerSnapshotManifest
+      summary: Get the signed descriptor of a fixed checkpoint
+      description: Require a valid transition context or certified catch-up authorization for this checkpoint.
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+                    required:
+                    - checkpoint
+                required:
+                - body
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SnapshotManifestResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/snapshot/chunk:
+    post:
+      operationId: peerSnapshotChunk
+      summary: Read a bounded range of a content-addressed chunk
+      description: Sum of offset and length cannot exceed the signed chunk length; same authorization as the snapshot descriptor.
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body: {$ref: '#/components/schemas/ChunkRequest'}
+                required:
+                - body
+      responses:
+        '200':
+          description: Verified byte range of the requested immutable chunk.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+            P4P-Chunk-Offset: {$ref: '#/components/headers/P4P-Chunk-Offset'}
+            P4P-Chunk-Length: {$ref: '#/components/headers/P4P-Chunk-Length'}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/transition/prepare:
+    post:
+      operationId: prepareTransition
+      summary: Persist and sign the local freeze cut
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties: {}
+                    required: []
+                required:
+                - body
+                - job
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: ./common.yaml#/$defs/FreezeReceipt}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/transition/staged:
+    post:
+      operationId: reportStagedTransition
+      summary: Submit verified durable staging evidence
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      staging_receipt: {$ref: ./common.yaml#/$defs/StagingReceipt}
+                    required:
+                    - staging_receipt
+                required:
+                - body
+                - job
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan_digest: {$ref: ./common.yaml#/$defs/Digest}
+                  status: {const: recorded}
+                required:
+                - plan_digest
+                - status
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/transition/decision:
+    post:
+      operationId: applyTransitionDecision
+      summary: Apply a signed durable decision
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      decision: {$ref: ./common.yaml#/$defs/Decision}
+                    required:
+                    - decision
+                required:
+                - body
+                - job
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: ./common.yaml#/$defs/DecisionAck}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/transition/status:
+    post:
+      operationId: readTransitionStatus
+      summary: Recover an existing job without deciding it
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties: {}
+                    required: []
+                required:
+                - body
+                - job
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TransitionStatusResponse'}
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+  /federation/v1/transition/release:
+    post:
+      operationId: releaseTransition
+      summary: Install a release certificate
+      description: ''
+      parameters:
+      - {$ref: '#/components/parameters/Signature-Input'}
+      - {$ref: '#/components/parameters/Signature'}
+      - {$ref: '#/components/parameters/Content-Digest'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - {$ref: '#/components/schemas/PeerEnvelope'}
+              - type: object
+                properties:
+                  body:
+                    type: object
+                    properties:
+                      release_certificate: {$ref: ./common.yaml#/$defs/ReleaseCertificate}
+                    required:
+                    - release_certificate
+                required:
+                - body
+                - job
+      responses:
+        '200':
+          description: Authenticated peer result.
+          headers:
+            Signature-Input: {$ref: '#/components/headers/Signature-Input'}
+            Signature: {$ref: '#/components/headers/Signature'}
+            Content-Digest: {$ref: '#/components/headers/Content-Digest'}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan_digest: {$ref: ./common.yaml#/$defs/Digest}
+                  status: {const: released}
+                required:
+                - plan_digest
+                - status
+        '400': {$ref: '#/components/responses/Error400'}
+        '401': {$ref: '#/components/responses/Error401'}
+        '403': {$ref: '#/components/responses/Error403'}
+        '409': {$ref: '#/components/responses/Error409'}
+        '423': {$ref: '#/components/responses/Error423'}
+        '429': {$ref: '#/components/responses/Error429'}
+        '503': {$ref: '#/components/responses/Error503'}
+        default: {$ref: '#/components/responses/ErrorDefault'}
+components:
+  schemas:
+    PeerDelegation:
+      type: object
+      properties:
+        delegation_id: {$ref: ./common.yaml#/$defs/Id}
+        tenant_id: {$ref: ./common.yaml#/$defs/TenantId}
+        library_id: {$ref: ./common.yaml#/$defs/Id}
+        issuer_node_id: {$ref: ./common.yaml#/$defs/Id}
+        sender_node_id: {$ref: ./common.yaml#/$defs/Id}
+        receiver_node_id: {$ref: ./common.yaml#/$defs/Id}
+        manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+        operation_id: {type: string, minLength: 1, maxLength: 80, description: Peer operationId being delegated.}
+        expires_at: {type: string, format: date-time}
+        scope: {type: string, minLength: 1, maxLength: 128, description: Operation-specific scope.}
+        signature: {$ref: ./common.yaml#/$defs/Signature}
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        original_request_digest: {$ref: ./common.yaml#/$defs/Digest}
+      required:
+      - delegation_id
+      - tenant_id
+      - library_id
+      - issuer_node_id
+      - sender_node_id
+      - receiver_node_id
+      - manifest_id
+      - operation_id
+      - expires_at
+      - scope
+      - signature
+    JobContext:
+      type: object
+      properties:
+        job_id: {$ref: ./common.yaml#/$defs/Id}
+        plan_digest: {$ref: ./common.yaml#/$defs/Digest}
+        plan: {$ref: ./common.yaml#/$defs/TransitionPlan}
+      required:
+      - job_id
+      - plan_digest
+      - plan
+    StatusResponse:
+      type: object
+      properties:
+        manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+        epoch: {$ref: ./common.yaml#/$defs/Counter}
+        writer_node_id: {$ref: ./common.yaml#/$defs/Id}
+        mode:
+          type: string
+          enum:
+          - active
+          - frozen
+          - replica
+          - retired
+          - pending
+        job_id: {$ref: ./common.yaml#/$defs/Id}
+        tip: {$ref: ./common.yaml#/$defs/Checkpoint}
+        covered_checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+        protocol: {$ref: ./common.yaml#/$defs/Protocol}
+        features:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 80, description: Peer capability.}
+          minItems: 0
+          maxItems: 32
+      required:
+      - manifest_id
+      - epoch
+      - writer_node_id
+      - mode
+      - tip
+      - protocol
+      - features
+    ForwardRequest:
+      oneOf:
+      - type: object
+        properties:
+          mode: {const: execute}
+          operation: {const: search}
+          original_request_id: {$ref: ./common.yaml#/$defs/Id}
+          body: {$ref: ./client-v1.yaml#/components/schemas/SearchRequest}
+        required:
+        - mode
+        - operation
+        - original_request_id
+        - body
+      - type: object
+        properties:
+          mode: {const: execute}
+          operation: {const: videos_get}
+          original_request_id: {$ref: ./common.yaml#/$defs/Id}
+          body: {$ref: ./client-v1.yaml#/components/schemas/LookupRequest}
+        required:
+        - mode
+        - operation
+        - original_request_id
+        - body
+      - type: object
+        properties:
+          mode: {const: execute}
+          operation: {const: sync_push}
+          original_request_id: {$ref: ./common.yaml#/$defs/Id}
+          body: {$ref: ./client-v1.yaml#/components/schemas/PushRequest}
+        required:
+        - mode
+        - operation
+        - original_request_id
+        - body
+      - type: object
+        properties:
+          mode: {const: execute}
+          operation: {const: sync_pull}
+          original_request_id: {$ref: ./common.yaml#/$defs/Id}
+          body: {$ref: ./client-v1.yaml#/components/schemas/PullRequest}
+        required:
+        - mode
+        - operation
+        - original_request_id
+        - body
+      - type: object
+        properties:
+          mode: {const: execute}
+          operation: {const: sync_snapshot}
+          original_request_id: {$ref: ./common.yaml#/$defs/Id}
+          body: {$ref: ./client-v1.yaml#/components/schemas/SnapshotRequest}
+        required:
+        - mode
+        - operation
+        - original_request_id
+        - body
+      - type: object
+        properties:
+          mode: {const: authorize_read}
+          operation:
+            type: string
+            enum:
+            - search
+            - videos_get
+            - sync_pull
+            - sync_snapshot
+          original_request_id: {$ref: ./common.yaml#/$defs/Id}
+          device_id: {$ref: ./common.yaml#/$defs/Id}
+          request_digest: {$ref: ./common.yaml#/$defs/Digest}
+          checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+        required:
+        - mode
+        - operation
+        - original_request_id
+        - device_id
+        - request_digest
+        - checkpoint
+    ReadAttestation:
+      type: object
+      properties:
+        manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+        device_id: {$ref: ./common.yaml#/$defs/Id}
+        operation:
+          type: string
+          enum:
+          - search
+          - videos_get
+          - sync_pull
+          - sync_snapshot
+        request_id: {$ref: ./common.yaml#/$defs/Id}
+        request_digest: {$ref: ./common.yaml#/$defs/Digest}
+        reader_node_id: {$ref: ./common.yaml#/$defs/Id}
+        checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+        expires_at: {type: string, format: date-time}
+        proof: {$ref: ./common.yaml#/$defs/NodeSignature}
+      required:
+      - manifest_id
+      - device_id
+      - operation
+      - request_id
+      - request_digest
+      - reader_node_id
+      - checkpoint
+      - expires_at
+      - proof
+    ForwardResponse:
+      oneOf:
+      - type: object
+        properties:
+          operation: {const: search}
+          result: {$ref: ./client-v1.yaml#/components/schemas/SearchResponse}
+        required:
+        - operation
+        - result
+      - type: object
+        properties:
+          operation: {const: videos_get}
+          result: {$ref: ./client-v1.yaml#/components/schemas/LookupResponse}
+        required:
+        - operation
+        - result
+      - type: object
+        properties:
+          operation: {const: sync_push}
+          result: {$ref: ./client-v1.yaml#/components/schemas/PushResponse}
+        required:
+        - operation
+        - result
+      - type: object
+        properties:
+          operation: {const: sync_pull}
+          result: {$ref: ./client-v1.yaml#/components/schemas/PullResponse}
+        required:
+        - operation
+        - result
+      - type: object
+        properties:
+          operation: {const: sync_snapshot}
+          result: {$ref: ./client-v1.yaml#/components/schemas/SnapshotResponse}
+        required:
+        - operation
+        - result
+      - type: object
+        properties:
+          operation: {const: read_attestation}
+          result: {$ref: '#/components/schemas/ReadAttestation'}
+        required:
+        - operation
+        - result
+    PullCommitsResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              epoch: {$ref: ./common.yaml#/$defs/Counter}
+              previous_checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+              checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+              changes:
+                type: array
+                items: {$ref: ./common.yaml#/$defs/Change}
+                minItems: 0
+                maxItems: 256
+              device_id: {$ref: ./common.yaml#/$defs/Id}
+              operation_digest: {$ref: ./common.yaml#/$defs/Digest}
+              receipt: {$ref: ./common.yaml#/$defs/Receipt}
+              proof: {$ref: ./common.yaml#/$defs/NodeSignature}
+            required:
+            - epoch
+            - previous_checkpoint
+            - checkpoint
+            - changes
+            - device_id
+            - operation_digest
+            - receipt
+            - proof
+          minItems: 0
+          maxItems: 200
+        last_checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+        tip: {$ref: ./common.yaml#/$defs/Checkpoint}
+        has_more: {type: boolean}
+      required:
+      - entries
+      - last_checkpoint
+      - tip
+      - has_more
+    SnapshotManifestResponse:
+      type: object
+      properties:
+        snapshot_id: {$ref: ./common.yaml#/$defs/Digest}
+        source_node_id: {$ref: ./common.yaml#/$defs/Id}
+        source_manifest_id: {$ref: ./common.yaml#/$defs/Digest}
+        checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
+        format: {const: p4player-peer-snapshot-jsonl-v1}
+        chunks:
+          type: array
+          items:
+            type: object
+            properties:
+              digest: {$ref: ./common.yaml#/$defs/Digest}
+              byte_length: {type: integer, minimum: 1, maximum: 1048576}
+            required:
+            - digest
+            - byte_length
+          minItems: 1
+          maxItems: 65536
+        proof: {$ref: ./common.yaml#/$defs/NodeSignature}
+      required:
+      - snapshot_id
+      - source_node_id
+      - source_manifest_id
+      - checkpoint
+      - format
+      - chunks
+      - proof
+    ChunkRequest:
+      type: object
+      properties:
+        snapshot_id: {$ref: ./common.yaml#/$defs/Digest}
+        chunk_digest: {$ref: ./common.yaml#/$defs/Digest}
+        offset: {type: integer, minimum: 0, maximum: 1048575}
+        length: {type: integer, minimum: 1, maximum: 1048576}
+      required:
+      - snapshot_id
+      - chunk_digest
+      - offset
+      - length
+    TransitionStatusResponse:
+      type: object
+      properties:
+        job_id: {$ref: ./common.yaml#/$defs/Id}
+        plan_digest: {$ref: ./common.yaml#/$defs/Digest}
+        decision: {$ref: ./common.yaml#/$defs/Decision}
+        freeze_receipt: {$ref: ./common.yaml#/$defs/FreezeReceipt}
+        acks:
+          type: array
+          items: {$ref: ./common.yaml#/$defs/DecisionAck}
+          minItems: 0
+          maxItems: 10
+        release_certificate: {$ref: ./common.yaml#/$defs/ReleaseCertificate}
+      required:
+      - job_id
+      - plan_digest
+      - acks
+    PeerEnvelope:
+      type: object
+      properties:
+        request_id: {$ref: ./common.yaml#/$defs/Id}
+        protocol: {$ref: ./common.yaml#/$defs/Protocol}
+        federation: {$ref: ./common.yaml#/$defs/Federation}
+        sender_node_id: {$ref: ./common.yaml#/$defs/Id}
+        receiver_node_id: {$ref: ./common.yaml#/$defs/Id}
+        delegation: {$ref: '#/components/schemas/PeerDelegation'}
+        job: {$ref: '#/components/schemas/JobContext'}
+      required:
+      - request_id
+      - protocol
+      - federation
+      - sender_node_id
+      - receiver_node_id
+      - delegation
+  responses:
+    Error400:
+      description: Malformed or inconsistent request.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error401:
+      description: Missing, expired or invalid node authentication.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error403:
+      description: Delegation, node or tenant is not authorized.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error409:
+      description: Manifest, checkpoint or plan conflicts.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error423:
+      description: Operation is fenced or blocked by a transition.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error429:
+      description: Resource limit exceeded.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    Error503:
+      description: Required authority or checkpoint unavailable.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+    ErrorDefault:
+      description: Other protocol or HTTP failure.
+      content:
+        application/problem+json:
+          schema: {$ref: ./common.yaml#/$defs/Problem}
+  parameters:
+    Signature-Input:
+      name: Signature-Input
+      in: header
+      required: true
+      schema: {type: string}
+      description: RFC 9421 signature parameters.
+    Signature:
+      name: Signature
+      in: header
+      required: true
+      schema: {type: string}
+      description: RFC 9421 Ed25519 signature.
+    Content-Digest:
+      name: Content-Digest
+      in: header
+      required: true
+      schema: {type: string}
+      description: RFC 9530 sha-256 digest of the response bytes.
+  headers:
+    Signature-Input:
+      required: true
+      schema: {type: string}
+      description: RFC 9421 signature parameters.
+    Signature:
+      required: true
+      schema: {type: string}
+      description: RFC 9421 Ed25519 signature.
+    Content-Digest:
+      required: true
+      schema: {type: string}
+      description: RFC 9530 sha-256 digest of the response bytes.
+    P4P-Chunk-Offset:
+      required: true
+      schema: {type: integer, minimum: 0, maximum: 1048575}
+    P4P-Chunk-Length:
+      required: true
+      schema: {type: integer, minimum: 1, maximum: 1048576}

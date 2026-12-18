@@ -3,7 +3,7 @@
 **Status:** Review draft 0.1. This is a proposed contract, not a shipped feature.
 **Initial target:** One Go server executable on a Linux VPS with SQLite. The client protocol is independent of operating system, UI framework, and implementation language. Multiple instances of the same executable MUST interoperate in v1. A Cloudflare Worker is a future runtime port, not a reason to defer v1 federation tests.
 
-MUST denotes a requirement; SHOULD denotes a default with explicitly justified exceptions. Before implementing either surface, publish separate OpenAPI descriptions and a shared conformance suite derived from this specification. Do not depend on a particular provider's control plane in the wire protocol.
+MUST denotes a requirement; SHOULD denotes a default with explicitly justified exceptions. The [wire contracts](api/README.md) define request/response shapes separately for the client and peer APIs. This document governs behavior and trust. Before implementing either surface, derive a shared conformance suite from both. Do not depend on a particular provider's control plane in the wire protocol.
 
 ## 1. Scope and invariants
 
@@ -60,28 +60,7 @@ For a tenant already active as `ID1` on A, the app chooses that identity when op
 
 A manifest contains protocol major, tenant and library IDs, epoch, predecessor digest, writer ID, and an ordered member list of node IDs, pinned public keys and normalized HTTPS endpoints. It also names an optional stable discovery locator. Canonicalize with [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785), sorting the members by node ID and omitting signature fields from the digest. Use SHA-256 and domain-separated Ed25519 signatures. Encode counters as canonical decimal strings, reject duplicate keys and unknown major versions. Owner signature proves intent; a genesis certificate or successor transition proof proves activation. Genesis requires enrollment receipts, full reconciliation, and activation votes from all listed participants, not merely a client supplying a list.
 
-For every established request send a JSON envelope and scoped authorization, for example:
-
-~~~json
-{
-  "request_id": "q-91",
-  "protocol": { "major": 1, "minor": 0 },
-  "federation": {
-    "manifest": {
-      "tenant_id": "tenant-x", "library_id": "library-x",
-      "epoch": "4", "previous": "sha256:previous",
-      "writer_node_id": "node-a",
-      "members": [
-        { "node_id": "node-a", "url": "https://a.example.test", "key": "..." },
-        { "node_id": "node-b", "url": "https://b.example.test", "key": "..." }
-      ]
-    },
-    "owner_signature": "...",
-    "activation_proof": "..."
-  },
-  "body": { "query": "春节", "limit": 30, "cursor": null }
-}
-~~~
+Every established client request carries scoped authorization and the `request_id`, `protocol`, `federation`, and operation-specific `body` defined in the [client wire contract](api/client-v1.yaml). The search operation includes a shape example.
 
 A node checks the active manifest digest, durable epoch floor, caller scope and its own membership before sending a peer request. A higher owner-signed manifest alone cannot lift an existing fence. A verified successor proof may refresh stale topology; an older manifest gets a structured stale response and, if known, a signed successor. Enrollment, device pairing and signed-manifest discovery are bootstrap exceptions and reveal no catalog. The operator console is a separate authenticated surface and is not a tenant API. Device tokens are short-lived and tenant/library-audience-bound. For online access the writer checks current device revocation before serving or issuing a signed authorization attestation bound to the request, reader and checkpoint. A replica must validate that fresh attestation against the request and checkpoint it serves; a cached checkpoint alone cannot prove authorization still holds. Without the writer/attestation, fail closed for remote private data. Offline local-cache behavior remains a device policy.
 
@@ -109,7 +88,7 @@ A video record MAY include `playback_sources`, an optional array of typed, decla
 
 ~~~json
 {
-  "video_id": "video-29",
+  "video_id": "9bf751cc-032c-448d-9558-7d3099724abe",
   "title": "Example documentary",
   "playback_sources": [
     {
@@ -133,6 +112,9 @@ Use HTTPS, JSON UTF-8, and [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) pr
 
 | Route | Request and response | Retry contract |
 | --- | --- | --- |
+| `POST /v1/enrollment/challenge` | Issue an invitation-bound proof challenge. | Safe to retry the bound claim; the nonce expires. |
+| `POST /v1/enrollment/claim` | Redeem the invitation with the required owner and/or device proofs. | An exact authenticated retry returns the same admission, never a new one. |
+| `POST /v1/federation/discover` | At a pinned locator, fetch signed topology without exposing catalog data. | Safe to repeat; always verify continuity. |
 | `POST /v1/capabilities` | Returns wire versions, supported operations, feature flags, current manifest digest, limits and effective server profile. | Safe to repeat. |
 | `POST /v1/search` | Query, collection/filter, limit, optional cursor. Returns light hits: canonical ID, chosen title, optional shareable page, duration/resolution, bounded matching excerpts, next cursor and coverage. | No writes; same pinned view yields the same ordered page. |
 | `POST /v1/videos/get` | A bounded set of canonical or alias IDs; returns current visible metadata including playback sources, or a per-ID missing/restricted verdict. | No writes. |
@@ -149,7 +131,7 @@ Example push item:
 {
   "op_id": "op-413",
   "kind": "context.add",
-  "video_id": "video-29",
+  "video_id": "9bf751cc-032c-448d-9558-7d3099724abe",
   "payload": {
     "passage_id": "passage-8",
     "text": "A caption supplied by the user.",
