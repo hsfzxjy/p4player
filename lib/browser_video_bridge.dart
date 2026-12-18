@@ -370,7 +370,8 @@ const browserVideoScript =
       if (!video.paused) video.pause();
       return;
     }
-    if (suppress(video) || !(video instanceof HTMLVideoElement) || protectedVideo(video)) return;
+    if (suppress(video) || suppressReplacement(video) ||
+        !(video instanceof HTMLVideoElement) || protectedVideo(video)) return;
     if (!event.isTrusted || video.ended || !usable(video)) return;
     const fresh = activeVideo !== video || Date.now() >= activeUntil;
     activeVideo = video;
@@ -386,22 +387,24 @@ const browserVideoScript =
   const layout = () => {
     if (!mounted?.element.isConnected) return null;
     const box = mounted.element.getBoundingClientRect(), view = window.visualViewport;
+    if (box.width <= 0 || box.height <= 0) return null;
     return {x: box.left - (view?.offsetLeft || 0), y: box.top - (view?.offsetTop || 0),
       width: box.width, height: box.height,
       viewportWidth: view?.width || window.innerWidth, viewportHeight: view?.height || window.innerHeight};
   };
 
   const scheduleLayout = () => {
-    if (!mounted || raf) return;
+    if ((!mounted && !mediaLock?.target) || raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
+      recoverMounted();
       if (!mounted) return;
       const bounds = layout();
       const previous = mounted.bounds;
       if (bounds === previous ||
           (bounds && previous && Object.keys(bounds).every((key) => bounds[key] === previous[key]))) return;
       mounted.bounds = bounds;
-      safely(bridge({kind: 'layout', anchor: mounted.id, bounds}));
+      safely(bridge({kind: 'layout', anchor: mounted.id, token: mounted.token, bounds}));
     });
   };
 
@@ -430,7 +433,9 @@ const browserVideoScript =
     root.addEventListener('encrypted', (event) => {
       if (!(event.target instanceof HTMLVideoElement) || !event.isTrusted) return;
       encryptedVideos.add(event.target);
-      if (within(mediaLock?.root, event.target)) loseLock(mediaLock);
+      if (within(mediaLock?.root, event.target) ||
+          mediaLock?.extra.has(event.target) ||
+          matchesLockedSource(event.target, mediaLock?.source)) loseLock(mediaLock);
       schedule();
     }, true);
     root.addEventListener('volumechange', (event) => {
@@ -550,7 +555,10 @@ const browserVideoScript =
       scheduleLayout();
       scheduleVideoButtonLayout();
     }
-    if (discoveryChanged) schedule();
+    if (discoveryChanged) {
+      scheduleLayout();
+      schedule();
+    }
   };
   const mediaMutationOptions = {
     subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'hidden', 'style', 'class'],

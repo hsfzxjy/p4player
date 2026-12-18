@@ -33,13 +33,20 @@ const browserMediaTakeoverScript = r'''
     target.postMessage({[frameTag]: {kind, token, ...extra}}, '*');
 
   const suppress = (media) => {
-    if (!mediaLock || !within(mediaLock.root, media)) return false;
+    if (!mediaLock || (!within(mediaLock.root, media) &&
+        !mediaLock.extra.has(media))) return false;
     if (!mediaLock.states.has(media)) {
       mediaLock.states.set(media, {muted: media.muted, resume: !media.paused && !media.ended});
     }
-    if (!media.muted) media.muted = true;
-    if (!media.paused) media.pause();
-    return media.muted && media.paused;
+    try {
+      if (!media.muted) media.muted = true;
+      if (!media.paused) media.pause();
+      if (media.muted && media.paused) return true;
+    } catch (_) {
+      // A page can override a media method. Verify before keeping the lock.
+    }
+    loseLock(mediaLock);
+    return false;
   };
 
   const releaseMedia = (token, resume = false) => {
@@ -92,20 +99,47 @@ const browserMediaTakeoverScript = r'''
     if (framePath?.length && frames.length !== 1) return false;
     if (!media.length && !frames.length) return false;
     const start = (media.find((item) => !item.paused && !item.ended) ?? media[0])?.currentTime;
-    const lock = mediaLock = {root, token, position: Number.isFinite(start) ? start : 0,
+    const lock = mediaLock = {root, token, framePath, source, extra: new Set(),
+      position: Number.isFinite(start) ? start : 0,
       states: new Map(), frames: new Map(), observer: null};
     const quiet = media.map(suppress).every(Boolean);
-    for (const frame of frames) {
-      const onLoad = () => loseLock(lock);
-      lock.frames.set(frame, onLoad);
-      frame.addEventListener('load', onLoad);
-    }
+    for (const frame of frames) watchLockedFrame(lock, frame);
+    observeLockedRoot(lock);
+    const children = await Promise.all(frames.map((frame) => askFrame(frame, token, framePath, source)));
+    lock.childDetails = children.length === 1 && children[0].ok ? children[0].details : null;
+    lock.position ||= children.find((child) => Number.isFinite(child.position) && child.position > 0)?.position ?? 0;
+    return mediaLock === lock && !lock.lost && quiet && children.every((child) => child.ok === true);
+  };
+
+  const watchLockedFrame = (lock, frame) => {
+    const onLoad = () => recheckFrame(lock, frame, onLoad);
+    lock.frames.set(frame, onLoad);
+    frame.addEventListener('load', onLoad);
+    return onLoad;
+  };
+
+  const recheckFrame = (lock, frame, handler) => {
+    if (mediaLock !== lock || lock.lost || !frame.contentWindow) return;
+    const child = frame.contentWindow;
+    // Invalidate an earlier acknowledgement on frame reload. Do not let a
+    // replacement frame inherit the old frame's suppression guarantee.
+    pendingLocks.get(child)?.finish({ok: false, superseded: true});
+    askFrame(frame, lock.token, lock.framePath, lock.source).then((result) => {
+      if (mediaLock !== lock || !frame.isConnected ||
+          lock.frames.get(frame) !== handler || result.superseded) return;
+      if (!result.ok) loseLock(lock);
+    });
+  };
+
+  const observeLockedRoot = (lock) => {
+    const {root, framePath} = lock;
+    lock.observer?.disconnect();
     lock.observer = new MutationObserver((records) => {
       if (!records.some(({addedNodes, removedNodes}) =>
           mediaTreeChanged(addedNodes, 'video,audio,iframe') ||
           mediaTreeChanged(removedNodes, 'video,audio,iframe'))) return;
       for (const [item, state] of lock.states) {
-        if (!within(root, item)) {
+        if (!within(root, item) && !lock.extra.has(item)) {
           lock.states.delete(item);
           item.muted = state.muted;
         }
@@ -114,25 +148,43 @@ const browserMediaTakeoverScript = r'''
         if (protectedVideo(item)) { loseLock(lock); return; }
         suppress(item);
       }
-      if (domFrames(root, framePath !== null).some((frame) => !lock.frames.has(frame))) loseLock(lock);
+      for (const [frame, handler] of lock.frames) {
+        if (within(root, frame)) continue;
+        frame.removeEventListener('load', handler);
+        lock.frames.delete(frame);
+      }
+      for (const frame of domFrames(root, framePath !== null)) {
+        if (!lock.frames.has(frame)) recheckFrame(lock, frame, watchLockedFrame(lock, frame));
+      }
     });
     const lockOptions = {childList: true, subtree: true};
     lock.observer.observe(root, lockOptions);
     for (const shadow of openMediaRoots.keys()) {
       if (within(root, shadow.host)) lock.observer.observe(shadow, lockOptions);
     }
-    const children = await Promise.all(frames.map((frame) => askFrame(frame, token, framePath, source)));
-    lock.childDetails = children.length === 1 && children[0].ok ? children[0].details : null;
-    lock.position ||= children.find((child) => Number.isFinite(child.position) && child.position > 0)?.position ?? 0;
-    return mediaLock === lock && !lock.lost && quiet && children.every((child) => child.ok === true);
+  };
+
+  const restoreSurface = ({surface, opacity, priority, inert}) => {
+    if (opacity) surface.style.setProperty('opacity', opacity, priority);
+    else surface.style.removeProperty('opacity');
+    surface.inert = inert;
+  };
+
+  const mountSurface = (state, element, surface) => {
+    Object.assign(state, {element, surface, opacity: surface.style.getPropertyValue('opacity'),
+      priority: surface.style.getPropertyPriority('opacity'), inert: surface.inert});
+    surface.style.setProperty('opacity', '0', 'important');
+    surface.inert = true;
+    scheduleVideoButtonLayout();
+    observer?.disconnect();
+    observer = new ResizeObserver(scheduleLayout);
+    observer.observe(element);
+    if (document.body) observer.observe(document.body);
   };
 
   window.__p4playerUnmount = (token = mounted?.token, resume = false) => {
     if (mounted?.token === token && mounted) {
-      const {surface, opacity, priority, inert} = mounted;
-      if (opacity) surface.style.setProperty('opacity', opacity, priority);
-      else surface.style.removeProperty('opacity');
-      surface.inert = inert;
+      restoreSurface(mounted);
       mounted = null;
       scheduleVideoButtonLayout();
       observer?.disconnect();
@@ -149,6 +201,58 @@ const browserMediaTakeoverScript = r'''
     return matches.length === 1 ? matches[0] : original;
   };
 
+  // A replacement is eligible only with independently bound evidence. In
+  // particular, the single-video/unbound-network-source heuristic used for
+  // initial discovery is not sufficient to move an already playing overlay.
+  const matchesLockedSource = (video, source) => {
+    if (!source || !video.matches?.('video')) return false;
+    const direct = [video.currentSrc, video.getAttribute('src'),
+      ...Array.from(video.querySelectorAll('source[src]'), (item) => item.getAttribute('src'))];
+    return direct.some((item) => item && urlFor(item)?.href === source) ||
+      anchors.get(all.get(source)?.anchor) === video;
+  };
+
+  const recoverMounted = () => {
+    const state = mounted, lock = mediaLock;
+    const current = state?.element ?? lock?.target;
+    if (!current || !lock || lock.lost || (state && lock.token !== state.token) ||
+        usable(current, true) || !current.matches('video') || lock.frames.size) return;
+    const candidates = mediaQuery(document, 'video').filter((video) =>
+      usable(video, true) && matchesLockedSource(video, lock.source));
+    if (candidates.length !== 1) return;
+    const target = candidates[0], surface = playerSurface(target);
+    if (protectedArea(target) || domMedia(surface).some(protectedVideo)) {
+      loseLock(lock);
+      return;
+    }
+    if (domFrames(surface, true).length) {
+      loseLock(lock);
+      return;
+    }
+    if (state) restoreSurface(state);
+    lock.target = target;
+    lock.root = surface;
+    observeLockedRoot(lock);
+    if (!domMedia(surface).map(suppress).every(Boolean)) return;
+    if (state) mountSurface(state, target, surface);
+  };
+
+  // An exact replacement may begin playing before layout runs. Suppress it
+  // immediately, even if several equal candidates prevent safe reattachment.
+  const suppressReplacement = (media) => {
+    const lock = mediaLock, target = mounted?.element ?? lock?.target;
+    if (!lock || !target || usable(target, true) ||
+        !matchesLockedSource(media, lock.source)) return false;
+    if (protectedVideo(media)) {
+      loseLock(lock);
+      return true;
+    }
+    lock.extra.add(media);
+    suppress(media);
+    recoverMounted();
+    return true;
+  };
+
   window.__p4playerMount = async (id, token, framePath = null, source = null) => {
     const element = framePath?.length ? anchors.get(id) : recoverVideo(id, source);
     const manual = Array.isArray(framePath);
@@ -159,14 +263,8 @@ const browserMediaTakeoverScript = r'''
       releaseMedia(token, true);
       return null;
     }
-    mounted = {id, token, element, surface, opacity: surface.style.getPropertyValue('opacity'),
-      priority: surface.style.getPropertyPriority('opacity'), inert: surface.inert};
-    surface.style.setProperty('opacity', '0', 'important');
-    surface.inert = true;
-    scheduleVideoButtonLayout();
-    observer = new ResizeObserver(scheduleLayout);
-    observer.observe(element);
-    if (document.body) observer.observe(document.body);
+    mounted = {id, token};
+    mountSurface(mounted, element, surface);
     mounted.bounds = layout();
     const outer = safeVideoDetails(element);
     const child = mediaLock.childDetails;
@@ -183,14 +281,27 @@ const browserMediaTakeoverScript = r'''
       const path = Array.isArray(message.framePath) ? message.framePath : null;
       const target = path?.length === 1 ? recoverVideo(path[0], message.source) :
         path?.length ? anchors.get(path[0]) : null;
+      if (mediaLock?.token === token && !mediaLock.lost) {
+        const lock = mediaLock;
+        recoverMounted();
+        if (lock.root?.isConnected && domMedia(lock.root).map(suppress).every(Boolean) &&
+            !lock.lost) {
+          post(event.source, 'locked', token, {ok: true, position: lock.position,
+            details: lock.childDetails || safeVideoDetails(lock.target)});
+          return true;
+        }
+        releaseMedia(token);
+      }
       const root = path === null ? document.documentElement :
         usable(target, true) &&
         (path.length > 1 ? target.matches('iframe') : target.matches('video')) ? playerSurface(target) : null;
       const acquire = root ? acquireMedia(root, token, path?.slice(1) ?? null, message.source) :
         Promise.resolve(false);
       scheduleVideoButtonLayout();
-      acquire.then((ok) => {
+      acquire.then((acquired) => {
+        const ok = acquired && mediaLock?.token === token;
         if (!ok) releaseMedia(token, true);
+        else if (target?.matches('video')) mediaLock.target = target;
         post(event.source, 'locked', token, {ok, position: ok ? mediaLock.position : 0,
           details: ok ? mediaLock.childDetails || safeVideoDetails(target ?? domMedia(root).find(x => x.matches('video'))) : null});
       });

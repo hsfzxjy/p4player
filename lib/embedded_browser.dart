@@ -69,6 +69,30 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
   Uri? restoredVideo, inlineUri;
   int handoffSerial = 0, probeIndex = 0, probeCount = 0;
   BrowserVideoBounds? inlineBounds;
+  Timer? _inlineDockTimer;
+  bool _inlineDocked = false;
+
+  void _updateInlineBounds(BrowserVideoBounds? bounds) {
+    _inlineDockTimer?.cancel();
+    _inlineDockTimer = null;
+    if (bounds != null) {
+      if (_inlineDocked || bounds != inlineBounds) {
+        setState(() {
+          inlineBounds = bounds;
+          _inlineDocked = false;
+        });
+      }
+      return;
+    }
+    if (_inlineDocked) return;
+    final token = handoffToken;
+    _inlineDockTimer = Timer(const Duration(milliseconds: 350), () {
+      _inlineDockTimer = null;
+      if (!mounted || handoffToken != token || inlineAnchor == null) return;
+      setState(() => _inlineDocked = true);
+    });
+  }
+
   String? error;
   Uri? loadDestination, failedAddress;
   bool loadFinished = false, loadNoticeDismissed = false;
@@ -91,6 +115,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
 
   @override
   void dispose() {
+    _inlineDockTimer?.cancel();
     _progress.dispose();
     super.dispose();
   }
@@ -295,13 +320,10 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       return false;
     }
     if (data is Map && data['kind'] == 'layout') {
-      if (inlineAnchor != null && data['anchor'] == inlineAnchor) {
-        final bounds = BrowserVideoBounds.decode(data['bounds']);
-        if (bounds == null) {
-          unawaited(dismissInline(resume: true));
-        } else if (bounds != inlineBounds) {
-          setState(() => inlineBounds = bounds);
-        }
+      if (inlineAnchor != null &&
+          data['anchor'] == inlineAnchor &&
+          data['token'] == handoffToken) {
+        _updateInlineBounds(BrowserVideoBounds.decode(data['bounds']));
       }
       return false;
     }
@@ -558,6 +580,9 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     if (token == null) return;
     dismissing = true;
     handoffToken = null;
+    _inlineDockTimer?.cancel();
+    _inlineDockTimer = null;
+    _inlineDocked = false;
     if (inlineUri != null && restore) restoredVideo = inlineUri;
     if (mounted) {
       setState(() {
@@ -598,8 +623,20 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       final bounds = inlineBounds;
       final inline = inlineAnchor != null;
       final full = widget.fullscreen && inline;
-      final rect = bounds == null
-          ? Rect.zero
+      final dockWidth = (space.maxWidth * .52).clamp(220.0, 420.0).toDouble();
+      final dockHeight = (dockWidth * 9 / 16)
+          .clamp(0.0, space.maxHeight * .46)
+          .toDouble();
+      final dock = Rect.fromLTWH(
+        (space.maxWidth - dockWidth - 12).clamp(0.0, space.maxWidth).toDouble(),
+        (space.maxHeight - dockHeight - 12)
+            .clamp(0.0, space.maxHeight)
+            .toDouble(),
+        dockWidth.clamp(0.0, space.maxWidth).toDouble(),
+        dockHeight,
+      );
+      final rect = _inlineDocked || bounds == null
+          ? dock
           : Rect.fromLTWH(
               bounds.x * space.maxWidth / bounds.viewportWidth,
               bounds.y * space.maxHeight / bounds.viewportHeight,
@@ -626,50 +663,52 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
                 rect: full
                     ? Offset.zero & Size(space.maxWidth, space.maxHeight)
                     : rect,
-                child: Offstage(
-                  offstage: !full && bounds == null,
-                  child: Stack(
-                    key: const ValueKey('inline-browser-player'),
-                    fit: StackFit.expand,
-                    children: [
-                      widget.inlinePlayer,
-                      if (!full)
-                        const Positioned(
-                          top: 8,
-                          left: 8,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: Color(0xcc111418),
-                                borderRadius: BorderRadius.all(
-                                  Radius.circular(4),
-                                ),
+                child: Stack(
+                  key: const ValueKey('inline-browser-player'),
+                  fit: StackFit.expand,
+                  children: [
+                    widget.inlinePlayer,
+                    if (!full)
+                      Positioned(
+                        top: 8,
+                        left: 8,
+                        child: IgnorePointer(
+                          key: _inlineDocked
+                              ? const ValueKey('inline-browser-dock-label')
+                              : null,
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              color: Color(0xcc111418),
+                              borderRadius: BorderRadius.all(
+                                Radius.circular(4),
                               ),
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                child: Text(
-                                  'P4Player',
-                                  style: TextStyle(color: Colors.white),
-                                ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              child: Text(
+                                _inlineDocked
+                                    ? 'P4Player · Floating'
+                                    : 'P4Player',
+                                style: const TextStyle(color: Colors.white),
                               ),
                             ),
                           ),
                         ),
-                      if (!full)
-                        Positioned(
-                          right: 4,
-                          top: 4,
-                          child: actionIcon(
-                            system.FluentIcons.dismiss_16_regular,
-                            'Restore webpage player',
-                            () => unawaited(dismissInline()),
-                          ),
+                      ),
+                    if (!full)
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: actionIcon(
+                          system.FluentIcons.dismiss_16_regular,
+                          'Restore webpage player',
+                          () => unawaited(dismissInline()),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
           ],

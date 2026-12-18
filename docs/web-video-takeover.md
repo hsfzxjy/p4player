@@ -72,9 +72,16 @@ single player can expose several renditions.
    use the existing bookmark for the same source and page. The webpage and
    address do not change. The replacement decodes independently; it is not
    a skin on the website's player or a custom Chromium media control.
-5. **Restore or discard.** Closing the inline player restores website
-   controls and mute state. A lost lock, disappearing target, or native
-   playback failure tears down the replacement; the site can resume when
+5. **Keep a successful takeover.** If the video surface disappears or
+   collapses, hold the previous rectangle for 350 ms. If it is still gone,
+   keep the same player in a docked overlay. Reattach only to a unique
+   replacement independently linked to the same media source, not to a
+   coincidental new player on the page. Recognized replacements must still
+   be paused and muted; nested frames must acknowledge a fresh lock after
+   replacement or reload. If the lock cannot be confirmed, or the target
+   becomes protected, relinquish the takeover rather than risk dual playback.
+6. **Restore or discard.** Closing the inline player restores website
+   controls and mute state. A lost lock or native playback failure tears down the replacement; the site can resume when
    the native player has confirmed it stopped and the site was previously
    playing. Navigation or hiding the tab also cancels stale work. If the
    native player fails to stop in time, restore the site's controls without
@@ -105,6 +112,9 @@ remains visible and can still be scrolled behind the notice.
   on the relevant platform. Use synthetic fixtures for normal tests. Only
   explicitly approved, publisher-authorized public URLs belong in opt-in
   tests. Keep private URLs, captures, and diagnostic logs out of Git.
+
+- Run `sticky_browser_takeover_test.dart` on a native WebView for target
+  removal, docking, exact-source reattachment, and navigation.
 
 ### Opt-in public-site regression
 
