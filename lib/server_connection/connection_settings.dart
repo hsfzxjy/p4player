@@ -190,6 +190,20 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                   : 'Server connection paused',
               key: const ValueKey('server-connection-status'),
             ),
+            if (server.tenantId case final id?) ...[
+              const SizedBox(height: 8),
+              Text('Tenant ID', style: TextStyle(color: muted)),
+              Row(
+                children: [
+                  Expanded(child: SelectableText(id)),
+                  const SizedBox(width: 8),
+                  Button(
+                    onPressed: () => Clipboard.setData(ClipboardData(text: id)),
+                    child: const Text('Copy ID'),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 6),
             Text(
               'Only shareable metadata is synced. Local videos and thumbnails stay here.',

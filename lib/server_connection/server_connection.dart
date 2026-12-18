@@ -47,6 +47,7 @@ class ServerConnection extends ChangeNotifier {
 
   bool get connected => session.available;
   bool get hasProfile => session.profile != null;
+  String? get tenantId => session.profile?.tenant;
   bool get isOwner => session.profile?.ownerSeed != null;
   Uri? get origin => hasProfile ? session.origin : null;
   int get pending => _favorites?.engine.pending.length ?? 0;

@@ -29,6 +29,9 @@ a certificate issued to a different name.
    automatically with the new device identity. A missing trusted endpoint is
    not an automatic reconnect.
 
+The saved profile's **Tenant ID** is visible under **Server connection**
+while connected or paused. Use **Copy ID** to copy it.
+
 ## Search and sync
 
 - **Favorites → Search server** looks up server matches without a preliminary
