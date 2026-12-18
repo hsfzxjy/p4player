@@ -107,11 +107,11 @@ class Library:
         token = kwargs.pop("bearer", (device or self.first).bearer)
         return node.established(route, self.current, body, bearer=token, **kwargs)
 
-    def issue_pairing_secret(self, node: Node, device: Device) -> str:
+    def issue_pairing_secret(self, node: Node, device: Device, *, lifetime_seconds: int = 60) -> str:
         import os
         raw = os.urandom(32)
         command = {"command_id": uid(device.name + "/pair-command"), "invitation_id": uid(device.name + "/invite"),
-                   "invitation_secret_digest": raw_digest(raw), "expires_at": expires()}
+                   "invitation_secret_digest": raw_digest(raw), "expires_at": expires(lifetime_seconds)}
         signed = self.authorize("device-pairing-invite", command)
         response = self.call(node, "/v1/devices/pairing-invite", signed, bearer=None)
         assert response["invitation_id"] == command["invitation_id"]
