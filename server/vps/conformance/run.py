@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from contract import Contract
 from harness import Node, PKI
+from legacy import legacy_import
 from library import uid
 from scenarios import (
     applied, bootstrap, device_lifecycle, encrypted_isolation, federated, hostile_envelopes,
@@ -28,6 +29,7 @@ SCENARIOS = {
     "admission-and-auth": hostile_envelopes,
     "federation-and-absorption": federated,
     "replica-search": replica_search,
+    "legacy-import": legacy_import,
 }
 
 

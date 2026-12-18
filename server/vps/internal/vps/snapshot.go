@@ -209,8 +209,8 @@ func (s *Server) stageDestination(ctx context.Context, parent federation.Federat
 		return federation.Checkpoint{}, nil, federation.Untrusted
 	}
 	// V1 already routes all committed edits through this writer. A new
-	// pending participant can contribute an empty cut; reject separately
-	// staged deposits rather than silently replace an unmerged lineage.
+	// pending participant can contribute an empty cut. Independent deposits
+	// must be merged by the owner-signed offline command before admission.
 	for _, cut := range cuts {
 		if _, old := parent.Manifest.Member(cut.Proof.NodeID); !old {
 			for _, declared := range job.Plan.SourceIDs {

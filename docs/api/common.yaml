@@ -834,9 +834,23 @@ $defs:
     - public_key
     - scopes
     - revoked
+  LegacyImportMarker:
+    type: object
+    description: Peer-only boundary emitted by the existing writer after an owner-authorized local import.
+    additionalProperties: false
+    properties:
+      kind: {const: legacy.import}
+      commit_seq: {$ref: '#/$defs/Counter'}
+      import_id: {type: string, format: uuid}
+      source_library_id: {type: string, format: uuid}
+      source_manifest_id: {$ref: '#/$defs/Digest'}
+      source_checkpoint: {$ref: '#/$defs/Checkpoint'}
+      bundle_digest: {$ref: '#/$defs/Digest'}
+    required: [kind, commit_seq, import_id, source_library_id, source_manifest_id, source_checkpoint, bundle_digest]
   PeerChange:
     oneOf:
     - {$ref: '#/$defs/Change'}
+    - {$ref: '#/$defs/LegacyImportMarker'}
     - type: object
       properties:
         commit_seq: {$ref: '#/$defs/Counter'}
@@ -889,3 +903,13 @@ $defs:
     - operation_digest
     - receipt
     - proof
+    if:
+      properties:
+        changes:
+          contains: {$ref: '#/$defs/LegacyImportMarker'}
+    then:
+      properties:
+        changes: {maxItems: 1}
+        device_id: {type: 'null'}
+        operation_digest: {type: 'null'}
+        receipt: {type: 'null'}

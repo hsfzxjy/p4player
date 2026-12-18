@@ -86,9 +86,9 @@ active. It does not by itself certify every scenario in the behavioral
 specification. V1 exposes no
 promotion command for an unreachable writer. Eligible replicas can answer
 read-only searches until their grants expire; pending writes remain at the
-client. A join with
-independent staged deposits is rejected until the sources have a defined,
-lossless reconciliation contract. Some transition plans with the selected
+client. Independent old libraries are merged through the
+[owner-signed offline import procedure](legacy-import.md), not by having a join
+accept a second active writer. Some transition plans with the selected
 staging destination different from both the old and new writer are also
 rejected. No deployment or automated backup manager is included.
 

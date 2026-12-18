@@ -29,7 +29,7 @@ func main() {
 }
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: p4player-vps serve|invite|operator-bootstrap [flags]")
+		return errors.New("usage: p4player-vps serve|invite|operator-bootstrap|legacy-export|legacy-import [flags]")
 	}
 	cmd := args[0]
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
@@ -39,6 +39,7 @@ func run(args []string) error {
 	node := fs.String("node-key", "", "path to raw 32-byte node seed")
 	var listen, cert, tlsKey, purpose, tenant, peerOrigins *string
 	var private, disabled, recovery *bool
+	var library, approval, bundle *string
 	switch cmd {
 	case "serve":
 		listen = fs.String("listen", "127.0.0.1:8443", "listen address")
@@ -49,11 +50,16 @@ func run(args []string) error {
 		disabled = fs.Bool("disable-background-replication", false, "disable automatic catch-up offers")
 	case "operator-bootstrap":
 		recovery = fs.Bool("recover", false, "replace a lost local operator passkey")
+	case "legacy-export", "legacy-import":
+		tenant = fs.String("tenant-id", "", "tenant ID")
+		library = fs.String("library-id", "", "library ID")
+		approval = fs.String("approval", "", "owner-signed authorization JSON path, or - for stdin")
+		bundle = fs.String("bundle", "", "legacy JSON bundle path, or - for stdin")
 	case "invite":
 		purpose = fs.String("purpose", "new_tenant", "new_tenant or existing_tenant")
 		tenant = fs.String("tenant-id", "", "optional tenant ID binding")
 	default:
-		return errors.New("usage: p4player-vps serve|invite|operator-bootstrap [flags]")
+		return errors.New("usage: p4player-vps serve|invite|operator-bootstrap|legacy-export|legacy-import [flags]")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -104,6 +110,9 @@ func run(args []string) error {
 			return e
 		}
 		return json.NewEncoder(os.Stdout).Encode(x)
+	}
+	if cmd == "legacy-export" || cmd == "legacy-import" {
+		return runLegacy(service, cmd, *tenant, *library, *approval, *bundle)
 	}
 	if *cert == "" || *tlsKey == "" {
 		return errors.New("tls-cert and tls-key are required; plaintext HTTP is not supported")

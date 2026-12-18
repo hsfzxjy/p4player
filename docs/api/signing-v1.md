@@ -26,6 +26,8 @@ For application signatures the JCS object is exactly `{"scope":scope,"signer":si
 | `device-token` | M | Enrolled device | Exact DeviceChallenge object; validate nonce, server identity, purpose inferred from this domain, and expiry before consumption. |
 | `device-pairing-invite` | M | Current owner | PairingInviteRequest without `owner_signature`. |
 | `device-revoke` | M | Current owner | RevokeDeviceRequest without `owner_signature`. |
+| `legacy-export` | M, using the active source manifest | Current source owner | Exact authorization value with `checkpoint` and `expires_at`. Only the local export command accepts this proof. |
+| `legacy-import` | M, using the active destination manifest | Current destination owner | Exact authorization value with `import_id`, `previous_checkpoint`, `bundle_digest` and `expires_at`. Hash the raw bundle bytes, without a domain prefix. Only the local import command accepts this proof. |
 | `transition-plan` | M, using the parent manifest | Current owner | TransitionPlan without top-level `owner_signature`; the nested owner-signed successor manifest remains covered. |
 | `freeze` | P | Participant | FreezeReceipt without `proof`. |
 | `stage` | P | Destination | StagingReceipt without `proof`, retaining the ordered cut evidence. |

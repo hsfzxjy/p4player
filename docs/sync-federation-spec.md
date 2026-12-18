@@ -186,7 +186,7 @@ Initial limits to advertise: five members per tenant manifest, 50 results by def
 
 **V1 uses explicit handoff with unanimous durable fencing, not automatic leader election.** The client proposes a named writer and next manifest on behalf of the tenant owner. We do not elect the first responder, use a wall-clock lease, rely on last-writer-wins, or let a majority bypass a previous authoritative node. With A+B and B partitioned, A may still commit if it is the current writer and not fenced. B cannot promote itself. While the writer is unavailable, new writes remain in client outboxes. A timeout, unreachable host, or isolated replica is never evidence of a fence. Unique operations known only to a lost member cannot be recovered by negotiation.
 
-- **Genesis:** When creating a fresh tenant/library, the owner proposes epoch 1 and a named writer. Every participant proves enrollment and durably reserves the tenant/library slot for that proposal, reconciling declared source deposits if any before activation. Nonempty existing library lineages are frozen/exported with explicit owner authorization; an enrollment does not silently claim them. A node with existing active state cannot vote for a new genesis that overlaps that tenant/library; it must use an ordinary transition. A competing reservation must be resolved before another proposal can proceed.
+- **Genesis:** When creating a fresh tenant/library, the owner proposes epoch 1 and a named writer. Every participant proves enrollment and durably reserves the tenant/library slot for that proposal. Genesis does not consume independent deposits or claim an existing lineage. Merge an explicitly approved independent deposit into the chosen certified writer using offline import, then add any clean replicas by ordinary transition. A node with existing active state cannot vote for a new genesis that overlaps that tenant/library; it must use an ordinary transition. A competing reservation must be resolved before another proposal can proceed.
 - **Per request:** Verify the signed manifest locally, inspect the durable fence, then route a mutation to exactly the recorded writer or commit locally if it is this node. A peer's signed status can confirm epoch and high-water mark, but cannot elect another writer. A receiver with an unresolved fence returns `federation_locked` even if it passes old roster/authentication checks. Forwarded requests carry the same op IDs, allow only one authority forwarding hop, and stop on epoch mismatch. Set connection and total RPC deadlines. Retries and replica catch-up start only on demand.
 - **Owner-initiated next epoch:** Propose a transition digest bound to parent manifest, epoch, new manifest, named coordinator, job ID and participants. For a normal handoff the participant set is the union of old and proposed members. No old node may be excluded just because it is slow. The current writer normally coordinates; another named coordinator may relay if explicitly approved, but it cannot substitute for the writer's durable fence. Each participant may prepare/vote for only one unresolved successor of the active epoch. Persist the vote before signing it.
 - **Transaction-level fence:** In the same per-tenant SQLite serialization domain as mutation commits, change the control row from `active` to `prepared/frozen` and record the final accepted sequence. A mutation that committed before the fence is in the transfer cut; one attempting to commit afterwards sees the lock. A restarted process must load fences before serving library operations. When handling a write, compare the proof, active writer, epoch, mode and library inside the transaction, not only in middleware. Filesystem or process-local locks alone are insufficient.
@@ -195,6 +195,31 @@ Initial limits to advertise: five members per tenant manifest, 50 results by def
 
 Proof sketch: writes before transition require the old writer's un-frozen transaction; its signed durable freeze is required to activate any new epoch. Each participant can sign only one unresolved plan for a predecessor and must experience an authenticated abort to release that reservation. Every successful successor is installed from a single durable decision, so no concurrent eligible writer exists. This assumes correctly operated nodes and durable non-rolled-back fencing storage, not Byzantine replicas. Snapshots of a retired writer must not be booted as an independent active service; restored nodes start in recovery mode and validate current epoch/fences through trusted discovery before accepting writes.
 
+
+### Importing independent legacy catalogs
+
+V1 supports a point-in-time catalog merge, not a second authority or automatic
+divergent-history reconciliation. The owner signs the source manifest and exact
+export cut, then separately signs the destination manifest, predecessor checkpoint,
+import ID and digest of the exported bytes. Reject cross-tenant deposits, invalid
+or expired signatures, stale cuts, unknown versions and reuse of an import ID for
+a different payload. The source and destination need not belong to one certified
+history. The source operator quiesces the separate service for a final cut; the
+import does not change the source library or authorize its retirement.
+
+On the destination, validate the active writer, fence and signed predecessor in
+the same transaction as the catalog merge, index rebuild, signed checkpoint and
+cursor reset boundary. Merge only proven equivalent videos, preserve independent
+text and conflict heads, preserve observed removals without imposing source
+sequence numbers on the destination, and reject unsafe ID collisions atomically.
+Keep canonical receipts, credentials and authority unchanged. Old-lineage device
+credentials, receipts, cursors and keys do not become canonical; clients with
+pending source edits must re-pair and reconcile explicitly. The signed journal
+marker records the source manifest, cut and bundle digest. An authenticated
+replica crossing the marker must fetch and verify a snapshot before claiming
+coverage; a client with a pre-import cursor receives an explicit reset. Neither
+route enables an authority change, and no new public mutation endpoint is needed.
+See the [VPS operator procedure](../server/vps/legacy-import.md).
 
 ### Writer loss: no promotion in v1
 
@@ -224,7 +249,7 @@ For a normal request, authenticate on ingress before constructing a per-tenant r
 
 A newly enrolled member with existing user data stages a signed logical export after owner approval. The active library stays the same across a join; keep imported source record lineage/aliases as needed for deduplication, and commit the merged state only at the agreed transition. A staged export is not a second writer or a live query shard. Materialize all accepted contributions once on activation; subsequent requests can use the complete projection without downloading or merging databases every time.
 
-V1 supports primary routing and verified replica reads/catch-up; it does not support independent speculative commits to different subsets. Use one canonical checkpoint chain per library. Store signed commit sequence/digests and a consensus-free, owner-approved authority history; caches cannot claim a sequence merely because they received a higher one out of order. If peers contribute data that was staged outside this library, include it through the explicit locked join/import procedure, not in a peer response that bypasses authorization or normal merge rules.
+V1 supports primary routing and verified replica reads/catch-up; it does not support independent speculative commits to different subsets. Use one canonical checkpoint chain per library. Store signed commit sequence/digests and a consensus-free, owner-approved authority history; caches cannot claim a sequence merely because they received a higher one out of order. If peers contribute data that was staged outside this library, include it through the explicit writer-local offline import procedure, not in a peer response that bypasses authorization or normal merge rules.
 
 ### Optional asynchronous replica catch-up
 
@@ -285,6 +310,7 @@ The first implementation is not accepted until the following pass against real l
 | Absorb A into B with a third member C and an offline device | All old nodes lock for that tenant, including C. Delay C's release acknowledgment: B must not reopen early. Kill processes at prepare, decision, transfer and release; after recovery the same data/decision survives. Shut off A after the safe verdict and verify search, device retry, tombstone and discovery still work from B/C. Repeat with a lost receipt and a stale cursor. |
 | Replica search during writer outage | An eligible replica with a valid search grant returns matching lightweight results labeled with its certified checkpoint. Wrong tenant or audience, missing coverage, locally revoked device, expired grant, and frozen/retired replicas are denied. The grant cannot hydrate records, pull data or submit writes. |
 | Lost writer or all known endpoints | No automatic or manual promotion of a missing writer in v1. Show the last verified checkpoint and keep eligible search read-only. With every saved endpoint retired, require explicit re-pairing and preserve local data and pending operations. |
+| Independent legacy catalog import | Owner-approve a cut of a separate same-tenant library; merge titles/context, aliases and observed removals under the existing writer. Reject tampered or cross-tenant deposits, handle retry without a duplicate commit, require reset across the boundary, and keep source authority and credentials separate. |
 | Device lifecycle and disaster reconciliation | Renew an expired device credential with a fresh proof, then reject a stolen credential after normal revocation and reject challenge replay. Check that an owner with no device bearer can revoke or authorize pairing without granting that power to a device key. Writer loss never creates a recovery writer or replays the outbox into a new lineage. |
 | Backward and forward compatibility | A v1 client ignores an additive response field, refuses unknown semantics, retries a batch without duplication and consumes a valid successor without replacing its pending outbox. Peer protocol mismatch cannot turn a frozen node writable. |
 

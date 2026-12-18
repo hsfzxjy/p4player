@@ -142,6 +142,9 @@ func (s *Server) replicaPeer(ctx context.Context, path string, f federation.Stat
 			}
 			state.History = journal
 			out, err = state.PullCommits(after, through, limit, maxBytes)
+			if err == nil {
+				err = checkLegacyImportRange(out.Entries, false)
+			}
 			if errors.Is(err, federation.ErrSnapshotRequired) {
 				return failure{409, "cursor_reset_required"}
 			}
@@ -258,6 +261,9 @@ func (s *Server) replicaJobPull(ctx context.Context, f federation.State, sender 
 		}
 		state.History = journal
 		out, err = state.PullCommits(after, through, limit, maxBytes)
+		if err == nil {
+			err = checkLegacyImportRange(out.Entries, true)
+		}
 		if errors.Is(err, federation.ErrSnapshotRequired) {
 			return failure{409, "cursor_reset_required"}
 		}
@@ -400,6 +406,10 @@ func (s *Server) pullReplica(ctx context.Context, job replicaTask) {
 			return
 		}
 		if err = s.applyReplicaPage(ctx, job, state.Tip, reply.Entries); err != nil {
+			// A certified marker must not be installed as an empty delta.
+			if errors.Is(err, federation.ErrSnapshotRequired) && s.installReplicaSnapshot(ctx, state, job, writer) == nil {
+				s.clearReplicaWork(ctx, job)
+			}
 			return
 		}
 		if !reply.HasMore {
@@ -617,6 +627,58 @@ func (s *Server) flushReplicaAuth(ctx context.Context, tenant, library, manifest
 	})
 }
 
+// Ordinary catch-up fetches a certified full projection across an offline
+// import. Job-scoped pulls retain the same signed entry as a chain edge.
+func checkLegacyImportRange(entries []federation.CommitEntry, transition bool) error {
+	found := false
+	for _, entry := range entries {
+		has, err := legacyImportEntry(entry)
+		if err != nil {
+			return err
+		}
+		found = found || has
+	}
+	if found && !transition {
+		return federation.ErrSnapshotRequired
+	}
+	return nil
+}
+
+func legacyImportEntry(entry federation.CommitEntry) (bool, error) {
+	for _, raw := range entry.Changes {
+		var kind struct {
+			Kind string `json:"kind"`
+		}
+		if err := json.Unmarshal(raw, &kind); err != nil {
+			return false, federation.Untrusted
+		}
+		if kind.Kind != legacyImportKind {
+			continue
+		}
+		fields, err := identity.DecodeObject(raw)
+		if err != nil {
+			return false, federation.Untrusted
+		}
+		return true, validateLegacyImportMarker(entry, fields)
+	}
+	return false, nil
+}
+
+func validateLegacyImportMarker(entry federation.CommitEntry, fields O) error {
+	if len(entry.Changes) != 1 || len(fields) != 7 || str(fields["commit_seq"]) != entry.Checkpoint.CommitSeq ||
+		entry.DeviceID != nil || entry.OperationDigest != nil || string(entry.Receipt) != "null" ||
+		!legacyUUID.MatchString(str(fields["import_id"])) ||
+		!legacyUUID.MatchString(str(fields["source_library_id"])) ||
+		!digestPattern.MatchString(str(fields["source_manifest_id"])) ||
+		!digestPattern.MatchString(str(fields["bundle_digest"])) {
+		return federation.Untrusted
+	}
+	if _, err := readCheckpoint(fields["source_checkpoint"]); err != nil {
+		return federation.Untrusted
+	}
+	return nil
+}
+
 func applyReplicaDeviceChanges(c *storage.Conn, entry federation.CommitEntry, pending map[string]identity.DeviceChange) ([]catalog.Change, error) {
 	changes := make([]catalog.Change, 0, len(entry.Changes))
 	for _, raw := range entry.Changes {
@@ -625,6 +687,11 @@ func applyReplicaDeviceChanges(c *storage.Conn, entry federation.CommitEntry, pe
 			return nil, federation.Untrusted
 		}
 		switch str(fields["kind"]) {
+		case legacyImportKind:
+			if err := validateLegacyImportMarker(entry, fields); err != nil {
+				return nil, err
+			}
+			return nil, federation.ErrSnapshotRequired
 		case "device.revoke":
 			dev := str(fields["device_id"])
 			if len(fields) != 3 || dev == "" || len(dev) > 128 || strings.IndexByte(dev, 0) >= 0 {
