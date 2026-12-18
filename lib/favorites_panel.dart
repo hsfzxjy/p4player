@@ -46,7 +46,7 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
       children: [
         if (widget.items.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
             child: TextBox(
               placeholder: 'Search titles and context',
               onChanged: (value) => setState(() => query = value),
@@ -76,33 +76,67 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
           ),
       ],
     );
+    final palette = AppPalette.of(context);
+    final connected =
+        widget.server?.connected == true && widget.onOpenRemote != null;
     return ColoredBox(
-      color: AppPalette.of(context).surface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(18, 14, 12, 12),
-            child: Text(
-              'Favorites',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+      color: palette.background,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 8, 14, 8),
+              child: Text(
+                'Favorites',
+                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+              ),
             ),
-          ),
-          Expanded(
-            child:
-                widget.server?.connected == true && widget.onOpenRemote != null
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: ServerSearchPanel(
-                      connection: widget.server!,
-                      onOpen: widget.onOpenRemote!,
-                      onOpenLocal: widget.onOpen,
-                      localContent: local,
+            const Divider(size: 1),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 920),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Saved videos',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: palette.surface,
+                              border: Border.all(color: palette.separator),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: connected
+                                ? ServerSearchPanel(
+                                    connection: widget.server!,
+                                    onOpen: widget.onOpenRemote!,
+                                    onOpenLocal: widget.onOpen,
+                                    localContent: local,
+                                  )
+                                : local,
+                          ),
+                        ),
+                      ],
                     ),
-                  )
-                : local,
-          ),
-        ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

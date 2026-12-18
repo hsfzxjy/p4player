@@ -119,24 +119,27 @@ class _ServerSearchPanelState extends State<ServerSearchPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextBox(
-                key: const ValueKey('server-search'),
-                controller: query,
-                placeholder: 'Search server titles and context',
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => search(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextBox(
+                  key: const ValueKey('server-search'),
+                  controller: query,
+                  placeholder: 'Search server titles and context',
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => search(),
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            Button(
-              key: const ValueKey('server-search-submit'),
-              onPressed: running ? null : () => search(),
-              child: const Text('Search server'),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Button(
+                key: const ValueKey('server-search-submit'),
+                onPressed: running ? null : () => search(),
+                child: const Text('Search server'),
+              ),
+            ],
+          ),
         ),
         if (!didSearch)
           Expanded(
