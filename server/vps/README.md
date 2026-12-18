@@ -28,6 +28,9 @@ go build -o /tmp/p4player-vps ./cmd/p4player-vps
 The script accepts a previously fetched source archive as its second argument
 and verifies the same digest. It does not install system-wide packages.
 
+For a minimal scratch image and a private SSH-forwarded test instance, see the
+[Docker deployment guide](docker.md).
+
 ## Run locally
 
 Provide a TLS certificate trusted by your clients and peers for the configured

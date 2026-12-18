@@ -1,0 +1,31 @@
+# Build with server/vps as the context. Allowlist sources only: no keys,
+# certificates, deployments, fixture data, legacy bundles or local database.
+**
+!Dockerfile
+!.dockerignore
+!go.mod
+!go.sum
+!scripts
+!scripts/build-sqlcipher.sh
+!scripts/package-rootfs.sh
+!cmd
+!cmd/p4player-vps
+!cmd/p4player-vps/*.go
+!internal
+!internal/catalog
+!internal/catalog/*.go
+!internal/federation
+!internal/federation/*.go
+!internal/identity
+!internal/identity/*.go
+!internal/operator
+!internal/operator/*.go
+!internal/operator/page.html
+!internal/operator/app.js
+!internal/peerwire
+!internal/peerwire/*.go
+!internal/storage
+!internal/storage/*.go
+!internal/vps
+!internal/vps/*.go
+**/*_test.go
