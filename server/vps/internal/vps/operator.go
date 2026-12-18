@@ -4,6 +4,7 @@ package vps
 
 import (
 	"context"
+	"errors"
 	"sort"
 
 	"github.com/hsfzxjy/p4player/server/vps/internal/federation"
@@ -29,6 +30,9 @@ func (s *Server) UpdateOperator(ctx context.Context, fn func(*operator.State) er
 	})
 }
 func (s *Server) OperatorBootstrap(ctx context.Context, recovery bool) (string, error) {
+	if s.operator == nil {
+		return "", errors.New("web operator console disabled")
+	}
 	return s.operator.Bootstrap(ctx, recovery)
 }
 func (s *Server) tenantMap(ctx context.Context) (out map[string]*identity.Tenant, err error) {

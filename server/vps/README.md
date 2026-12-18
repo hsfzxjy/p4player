@@ -62,6 +62,17 @@ The trusted local operator can issue a single-use admission invitation using
 `--purpose new_tenant` or `existing_tenant`. Never log or publish the returned
 invitation secret.
 
+### Client API on an IP address
+
+For a non-loopback IP origin, set the canonical HTTPS origin to the IP
+and start `serve` with `--disable-operator-console`. Provide a server
+certificate with that address as an IP SAN, signed by a CA trusted by
+the clients. No HTTP mode or certificate verification bypass is added.
+The WebAuthn console requires a DNS hostname and is not served in this
+mode. Issue test or tenant invitations locally with the existing `invite`
+command and the same IP origin. DNS deployments retain the passkey
+console by default.
+
 ## Verify
 
 See [conformance/README.md](conformance/README.md) for the black-box harness.

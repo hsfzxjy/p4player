@@ -26,11 +26,12 @@ import (
 
 type O = map[string]any
 type Options struct {
-	Origin             string
-	NodeKey            ed25519.PrivateKey
-	AllowPrivatePeers  bool
-	DisableReplication bool
-	AllowedPeerOrigins []string
+	Origin                 string
+	NodeKey                ed25519.PrivateKey
+	AllowPrivatePeers      bool
+	DisableReplication     bool
+	DisableOperatorConsole bool
+	AllowedPeerOrigins     []string
 }
 type Server struct {
 	store                            *storage.Store
@@ -55,7 +56,10 @@ func (f failure) Error() string { return f.code }
 func bad() error                { return failure{400, "invalid_request"} }
 func New(store *storage.Store, opt Options) (*Server, error) {
 	u, err := url.Parse(opt.Origin)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Path != "" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || len(opt.NodeKey) != ed25519.PrivateKeySize {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		u.Path != "" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" ||
+		opt.Origin != "https://"+u.Host || strings.ToLower(u.Hostname()) != u.Hostname() ||
+		len(opt.NodeKey) != ed25519.PrivateKeySize {
 		return nil, errors.New("require a bare HTTPS origin and a valid node key")
 	}
 	pub := opt.NodeKey.Public().(ed25519.PublicKey)
@@ -67,11 +71,13 @@ func New(store *storage.Store, opt Options) (*Server, error) {
 		}
 	}
 	s.identity = &identity.Handler{Store: s, NodeID: s.node, Origin: s.origin, Key: s.key, Provision: s.provision, Authority: s.authority, OnRevocation: s.revoke, DeviceRevoked: s.deviceRevoked, OnDeviceGrant: s.grantDevice}
-	c, err := operator.New(opt.Origin, s, operator.Actions{List: s.listServices, SetSuspended: s.setSuspended, SetQuota: s.setQuota, IssueInvitation: s.identity.IssueInvitation})
-	if err != nil {
-		return nil, err
+	if !opt.DisableOperatorConsole {
+		c, err := operator.New(opt.Origin, s, operator.Actions{List: s.listServices, SetSuspended: s.setSuspended, SetQuota: s.setQuota, IssueInvitation: s.identity.IssueInvitation})
+		if err != nil {
+			return nil, err
+		}
+		s.operator = c
 	}
-	s.operator = c
 	return s, nil
 }
 func (s *Server) NodeID() string { return s.node }
@@ -156,6 +162,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/admin" || strings.HasPrefix(r.URL.Path, "/admin/") {
+		if s.operator == nil {
+			http.NotFound(w, r)
+			return
+		}
 		s.operator.ServeHTTP(w, r)
 		return
 	}

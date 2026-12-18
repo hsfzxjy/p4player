@@ -38,7 +38,7 @@ func run(args []string) error {
 	wrapping := fs.String("wrapping-key", "", "path to raw 32-byte wrapping key")
 	node := fs.String("node-key", "", "path to raw 32-byte node seed")
 	var listen, cert, tlsKey, purpose, tenant, peerOrigins *string
-	var private, disabled, recovery *bool
+	var private, disabled, consoleDisabled, recovery *bool
 	var library, approval, bundle *string
 	switch cmd {
 	case "serve":
@@ -48,6 +48,7 @@ func run(args []string) error {
 		peerOrigins = fs.String("peer-origins", "", "comma-separated operator-approved HTTPS origins")
 		private = fs.Bool("allow-private-peers", false, "permit private addresses at approved origins (test mode also allows loopback origins)")
 		disabled = fs.Bool("disable-background-replication", false, "disable automatic catch-up offers")
+		consoleDisabled = fs.Bool("disable-operator-console", false, "disable the web operator console; required for a non-loopback IP origin")
 	case "operator-bootstrap":
 		recovery = fs.Bool("recover", false, "replace a lost local operator passkey")
 	case "legacy-export", "legacy-import":
@@ -87,10 +88,15 @@ func run(args []string) error {
 	if e = st.Preflight(context.Background()); e != nil {
 		return e
 	}
-	opt := vps.Options{Origin: *origin, NodeKey: ed25519.NewKeyFromSeed(seed)}
+	opt := vps.Options{
+		Origin:                 *origin,
+		NodeKey:                ed25519.NewKeyFromSeed(seed),
+		DisableOperatorConsole: cmd != "serve" && cmd != "operator-bootstrap",
+	}
 	if cmd == "serve" {
 		opt.AllowPrivatePeers = *private
 		opt.DisableReplication = *disabled
+		opt.DisableOperatorConsole = *consoleDisabled
 		opt.AllowedPeerOrigins = strings.Split(*peerOrigins, ",")
 	}
 	service, e := vps.New(st, opt)
