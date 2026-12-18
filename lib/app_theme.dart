@@ -1,5 +1,14 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
+
+TextStyle? get windowsWorkspaceText =>
+    defaultTargetPlatform == TargetPlatform.windows
+    ? const TextStyle(
+        fontFamily: 'Segoe UI',
+        fontFamilyFallback: ['Microsoft YaHei UI'],
+      )
+    : null;
 
 class AppPalette {
   const AppPalette._({

@@ -70,6 +70,7 @@ class WorkspaceAddressSuggestions extends StatelessWidget {
                                       flex: 5,
                                       child: Text(
                                         title,
+                                        style: windowsWorkspaceText,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -85,7 +86,7 @@ class WorkspaceAddressSuggestions extends StatelessWidget {
                                       style: TextStyle(
                                         color: palette.muted,
                                         fontSize: 12,
-                                      ),
+                                      ).merge(windowsWorkspaceText),
                                     ),
                                   ),
                                 ],

@@ -160,6 +160,11 @@ void main() {
       }
 
       expectAdjacent();
+      final tabTitle = tester.widget<Text>(
+        find.descendant(of: tabs, matching: find.text('Start')),
+      );
+      expect(tabTitle.style?.fontFamily, 'Segoe UI');
+      expect(tabTitle.style?.fontFamilyFallback, ['Microsoft YaHei UI']);
       expect(tester.getSize(tabs).height, 28);
       expect(tester.getSize(address).height, tester.getSize(tabs).height);
       final field = find.byKey(const ValueKey('workspace-address'));

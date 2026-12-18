@@ -1,4 +1,5 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/browser_history.dart';
@@ -10,6 +11,10 @@ void main() {
     testWidgets(
       'address suggestions stay compact and are selectable (mobile=$mobile)',
       (tester) async {
+        debugDefaultTargetPlatformOverride = mobile
+            ? TargetPlatform.android
+            : TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = mobile
             ? const Size(360, 700)
@@ -91,6 +96,23 @@ void main() {
           ),
           findsNWidgets(5),
         );
+        final editable = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        final title = tester.widget<Text>(find.text('Live Concert 6'));
+        final url = tester.widget<Text>(find.text('https://sample.example/6'));
+        for (final style in [
+          tester.widget<EditableText>(editable).style,
+          title.style,
+          url.style,
+        ]) {
+          expect(style?.fontFamily, mobile ? isNull : 'Segoe UI');
+          expect(
+            style?.fontFamilyFallback,
+            mobile ? isNull : ['Microsoft YaHei UI'],
+          );
+        }
         final bounds = tester.getRect(panel);
         expect(tester.getCenter(content), contentPosition);
         expect(bounds.height, mobile ? 200 : 170);
