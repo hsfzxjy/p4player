@@ -55,10 +55,19 @@ add_subdirectory("runner")
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+set(CMAKE_PROJECT_flutter_inappwebview_windows_INCLUDE
+  "${CMAKE_CURRENT_SOURCE_DIR}/webview_nuget.cmake")
 include(flutter/generated_plugins.cmake)
+unset(CMAKE_PROJECT_flutter_inappwebview_windows_INCLUDE)
 include(webview_media_bridge.cmake)
 include(webview_shutdown.cmake)
 include(webview_navigation_events.cmake)
+
+# Bound parallel compilation for the large WebView2 plugin to keep RAM use
+# predictable. Serialize writes when the workers share a debug PDB.
+if(MSVC AND TARGET flutter_inappwebview_windows_plugin)
+  target_compile_options(flutter_inappwebview_windows_plugin PRIVATE /MP4 /FS)
+endif()
 
 # Serialize PDB writes for the media_kit plugin during parallel MSVC Debug builds.
 if(MSVC AND TARGET media_kit_libs_windows_video_plugin)

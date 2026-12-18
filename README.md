@@ -44,6 +44,14 @@ flutter build windows --release
 flutter build apk --debug
 ```
 
+For repeated Dart changes, keep the app running in debug mode and hot reload
+(`r` in the terminal, or VS Code's Flutter Hot Reload command). Use
+`flutter run --no-pub -d windows` or `flutter run --no-pub -d <android-device-id>`
+after `flutter pub get` if dependencies have not changed. Restart and rebuild
+after changing native code, plugins, or manifests. For a local ARM64 phone
+APK, `flutter build apk --debug --no-pub --target-platform android-arm64`
+omits the other ABIs; keep the default multi-ABI build for broader testing.
+
 For desktop distribution or manual copying, keep the Windows runner and its adjacent DLLs and `data/` directory together. The Android debug APK is for local testing.
 
 Self-hosted favorites sync and encrypted video support are not part of this build.
