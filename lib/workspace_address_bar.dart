@@ -241,7 +241,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
   Widget build(BuildContext context) {
     final videoCount = widget.videoCount;
     final palette = AppPalette.of(context);
-    const addressRadius = BorderRadius.all(Radius.circular(4));
+    const addressRadius = BorderRadius.all(Radius.circular(0));
     final items = [
       if (widget.mobile && videoCount != null)
         MenuFlyoutItem(
@@ -296,7 +296,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                 ),
                 padding: widget.mobile
                     ? kTextBoxPadding
-                    : const EdgeInsetsDirectional.fromSTEB(9, 3, 5, 3),
+                    : const EdgeInsetsDirectional.fromSTEB(5, 3, 5, 3),
                 focusNode: widget.focus,
                 placeholder: 'Enter an address or file path',
                 keyboardType: TextInputType.url,
@@ -350,7 +350,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
       key: const ValueKey('workspace-address-row'),
       padding: widget.mobile
           ? const EdgeInsets.fromLTRB(8, 5, 8, 5)
-          : const EdgeInsets.symmetric(horizontal: 8),
+          : const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           minHeight: widget.mobile

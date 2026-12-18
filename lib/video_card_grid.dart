@@ -171,10 +171,10 @@ class _VideoCard extends StatelessWidget {
                     ? AppPalette.of(context).chrome
                     : AppPalette.of(context).surface,
                 border: Border.all(color: AppPalette.of(context).separator),
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(0),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(7),
+                borderRadius: BorderRadius.circular(0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -193,7 +193,7 @@ class _VideoCard extends StatelessWidget {
                                 child: DecoratedBox(
                                   decoration: BoxDecoration(
                                     color: const Color(0xb0000000),
-                                    borderRadius: BorderRadius.circular(4),
+                                    borderRadius: BorderRadius.circular(0),
                                   ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -224,6 +224,10 @@ class _VideoCard extends StatelessWidget {
                           video.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ),

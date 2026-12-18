@@ -130,6 +130,9 @@ class _DesktopTabStripState extends State<DesktopTabStrip> {
                                       maxLines: 1,
                                       softWrap: false,
                                       overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -363,7 +366,7 @@ class _DashedTabBorder extends CustomPainter {
 }
 
 double compactDesktopChromeHeight(BuildContext context) =>
-    28.0 + 1.5 * math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14);
+    34.0 + 1.5 * math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14);
 
 const compactChromeIconStyle = ButtonStyle(
   padding: WidgetStatePropertyAll(

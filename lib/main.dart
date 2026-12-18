@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app_motion.dart';
 import 'app_settings.dart';
 import 'app_theme.dart';
+import 'app_text_size.dart';
 import 'page_workspace.dart';
 import 'windows_window_chrome.dart';
 
@@ -52,7 +53,12 @@ class P4PlayerApp extends StatelessWidget {
       builder: (context, child) {
         final body = AnnotatedRegion<SystemUiOverlayStyle>(
           value: AppPalette.of(context).systemUiStyle,
-          child: AppMotion(enabled: settings.animationsEnabled, child: child!),
+          child: AppTextSize(
+            child: AppMotion(
+              enabled: settings.animationsEnabled,
+              child: child!,
+            ),
+          ),
         );
         final font = appUiFontFamily;
         if (font == null) return body;

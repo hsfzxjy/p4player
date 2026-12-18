@@ -36,7 +36,7 @@ class AppPalette {
     chrome: Color(0xffe9eff5),
     separator: Color(0xffcbd6e1),
     addressIdle: Color(0xfff2f5f8),
-    addressFocused: Color(0xffdde8f3),
+    addressFocused: Color.fromARGB(255, 234, 241, 249),
     accent: Color(0xff185c99),
     muted: Color(0xff4d6070),
     error: Color(0xffa12628),

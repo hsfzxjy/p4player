@@ -13,6 +13,7 @@ import 'embedded_browser.dart';
 import 'favorites.dart';
 import 'favorites_panel.dart';
 import 'app_theme.dart';
+import 'app_text_size.dart';
 import 'player_screen.dart';
 import 'settings_page.dart';
 import 'web_video_resolver.dart';
@@ -478,28 +479,33 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                 child: desktopTabs,
               ),
             if (!full)
-              WorkspaceAddressBar(
-                address: entry.address,
-                title: entry.title,
-                owner: entry,
-                focus: addressFocus,
-                history: history,
-                onSubmit: _submit,
-                mobile: isMobile,
-                onOpenFile: _pickFile,
-                onHome: _home,
-                onSettings: _openSettings,
-                onFavorites: _openFavorites,
-                onHistory: _showHistory,
-                onBack: canBack ? () => _step(-1) : null,
-                onForward: canForward ? () => _step(1) : null,
-                onRefresh: browser?.canReload == true ? browser!.refresh : null,
-                onPlayHere: browser?.canPlayHere == true
-                    ? browser!.playHere
-                    : null,
-                videoCount: entry.memo is _BrowserMemo
-                    ? browser?.discovered.length ?? 0
-                    : null,
+              AppTextSize(
+                compact: false,
+                child: WorkspaceAddressBar(
+                  address: entry.address,
+                  title: entry.title,
+                  owner: entry,
+                  focus: addressFocus,
+                  history: history,
+                  onSubmit: _submit,
+                  mobile: isMobile,
+                  onOpenFile: _pickFile,
+                  onHome: _home,
+                  onSettings: _openSettings,
+                  onFavorites: _openFavorites,
+                  onHistory: _showHistory,
+                  onBack: canBack ? () => _step(-1) : null,
+                  onForward: canForward ? () => _step(1) : null,
+                  onRefresh: browser?.canReload == true
+                      ? browser!.refresh
+                      : null,
+                  onPlayHere: browser?.canPlayHere == true
+                      ? browser!.playHere
+                      : null,
+                  videoCount: entry.memo is _BrowserMemo
+                      ? browser?.discovered.length ?? 0
+                      : null,
+                ),
               ),
             Expanded(
               key: const ValueKey('workspace-viewport'),
