@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/app_theme.dart';
 import 'package:p4player/favorite_details_dialog.dart';
 import 'package:p4player/favorites.dart';
+import 'package:p4player/server_connection/connection_storage.dart';
+import 'package:p4player/server_connection/server_connection.dart';
 import 'package:p4player/server_connection/sync_records.dart';
 import 'package:p4player/favorites_panel.dart';
 import 'package:p4player/video_details.dart';
@@ -61,15 +63,24 @@ void main() {
         ),
       ),
     );
-    expect(find.text('1 / 2'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Next page'));
+    expect(find.text('15 saved videos'), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
     await tester.pumpAndSettle();
-    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '1'), findsOneWidget);
+    final lastPage = find.widgetWithText(HyperlinkButton, '3');
+    await tester.ensureVisible(lastPage);
+    await tester.tap(lastPage);
+    await tester.pumpAndSettle();
+    expect(find.text('Clip 0'), findsOneWidget);
+    await tester.tap(find.text('Recently saved'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Title A–Z'));
+    await tester.pumpAndSettle();
     expect(find.text('Clip 0'), findsOneWidget);
     final field = find.byType(TextBox);
     await tester.enterText(field, 'clip mountain');
     await tester.pumpAndSettle();
-    expect(find.text('2 / 2'), findsNothing);
+    expect(find.widgetWithText(FilledButton, '1'), findsNothing);
     expect(find.text('Clip 14'), findsOneWidget);
     expect(find.text('Clip 0'), findsNothing);
     await tester.tap(find.text('Clip 14'));
@@ -110,7 +121,10 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byTooltip('Video details'));
+      await tester.tap(find.byTooltip('Video actions'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open source'), findsOneWidget);
+      await tester.tap(find.text('Video details'));
       await tester.pumpAndSettle();
       expect(find.text('Resolution: 1920×1080'), findsOneWidget);
       expect(find.text('Duration: 02:15'), findsOneWidget);
@@ -156,4 +170,75 @@ void main() {
       expect(find.byType(HyperlinkButton), findsNWidgets(2));
     },
   );
+  testWidgets('the shared search box queries the server only on request', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final favorites = FavoriteStore(prefs);
+    favorites.add(VideoRecord('https://example.test/local.mp4', 'Local river'));
+    final server = _SearchFixture(favorites);
+    addTearDown(server.dispose);
+    final opened = <Uri>[];
+
+    await tester.pumpWidget(
+      FluentApp(
+        home: FavoritesPanel(
+          items: favorites.items,
+          onOpen: (_) {},
+          onRemove: (_) {},
+          onOpenWebPage: opened.add,
+          server: server,
+          onOpenRemote: (_) =>
+              fail('Opening a source should not play the video'),
+        ),
+      ),
+    );
+    final field = find.byKey(const ValueKey('server-search'));
+    await tester.enterText(field, 'river');
+    await tester.pumpAndSettle();
+    expect(server.queries, isEmpty);
+    expect(find.text('Local river'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('server-search-submit')));
+    await tester.pumpAndSettle();
+    expect(server.queries, ['river']);
+    expect(find.text('Remote river'), findsOneWidget);
+    final actions = find.byTooltip('Video actions');
+    await tester.tap(actions.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open source'));
+    await tester.pumpAndSettle();
+    expect(opened, [Uri.parse('https://example.test/river')]);
+  });
+}
+
+class _SearchFixture extends ServerConnection {
+  _SearchFixture(super.favorites) : super(storage: MemoryConnectionStorage());
+
+  final queries = <String>[];
+
+  @override
+  bool get connected => true;
+
+  @override
+  Future<ServerSearchPage> search(
+    String query, {
+    String? cursor,
+    bool replica = false,
+  }) async {
+    queries.add(query);
+    return ServerSearchPage(
+      [
+        RemoteFavorite.tryParse({
+          'video_id': '12345678-1234-4321-8444-123456789abc',
+          'title': 'Remote river',
+          'playback_sources': [
+            {'kind': 'web_page', 'url': 'https://example.test/river'},
+          ],
+        })!,
+      ],
+      null,
+      false,
+    );
+  }
 }

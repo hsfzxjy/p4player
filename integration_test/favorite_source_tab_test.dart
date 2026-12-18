@@ -51,7 +51,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Video details'));
+    await tester.tap(find.byTooltip('Video actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Video details'));
     await tester.pumpAndSettle();
     expect(find.text('Fixture description'), findsOneWidget);
     await tester.tap(find.widgetWithText(HyperlinkButton, page.toString()));

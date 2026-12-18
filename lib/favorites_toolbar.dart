@@ -1,0 +1,163 @@
+import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
+
+import 'app_theme.dart';
+
+class FavoritesToolbar extends StatelessWidget {
+  const FavoritesToolbar({
+    super.key,
+    required this.count,
+    required this.compact,
+    required this.controller,
+    required this.onChanged,
+    required this.byTitle,
+    required this.onSort,
+    required this.connected,
+    required this.serverResults,
+    this.onSearchServer,
+    this.onBack,
+  });
+
+  final int count;
+  final bool compact, byTitle, connected, serverResults;
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<bool> onSort;
+  final VoidCallback? onSearchServer, onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final muted = TextStyle(fontSize: compact ? 12 : 14, color: palette.muted);
+    final sortDefault = serverResults ? 'Search relevance' : 'Recently saved';
+    final sort = DropDownButton(
+      title: Text(byTitle ? 'Title A–Z' : sortDefault),
+      items: [
+        MenuFlyoutItem(text: Text(sortDefault), onPressed: () => onSort(false)),
+        MenuFlyoutItem(
+          text: const Text('Title A–Z'),
+          onPressed: () => onSort(true),
+        ),
+      ],
+    );
+    final countText = serverResults
+        ? '$count ${count == 1 ? 'result' : 'results loaded'}'
+        : '$count saved ${count == 1 ? 'video' : 'videos'}';
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Favorites',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: compact ? 25 : 32,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(countText, style: muted),
+      ],
+    );
+    final search = TextBox(
+      key: ValueKey(connected ? 'server-search' : 'favorites-search'),
+      controller: controller,
+      placeholder: 'Search titles and context',
+      prefix: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 10, end: 4),
+        child: Icon(
+          system.FluentIcons.search_20_regular,
+          size: 16,
+          color: palette.muted,
+        ),
+      ),
+      decoration: WidgetStateProperty.resolveWith(
+        (states) => BoxDecoration(
+          color: states.isFocused ? palette.addressFocused : palette.chrome,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: states.isFocused
+                ? palette.accent
+                : palette.separator.withValues(alpha: 0.45),
+          ),
+        ),
+      ),
+      foregroundDecoration: const WidgetStatePropertyAll(
+        BoxDecoration(border: Border()),
+      ),
+      onChanged: onChanged,
+      textInputAction: connected
+          ? TextInputAction.search
+          : TextInputAction.done,
+      onSubmitted: (_) => onSearchServer?.call(),
+    );
+    final serverButton = connected
+        ? Button(
+            key: const ValueKey('server-search-submit'),
+            onPressed: onSearchServer,
+            child: const Text('Search server'),
+          )
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (compact) ...[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 8,
+            runSpacing: 6,
+            children: [heading, sort],
+          ),
+          const SizedBox(height: 14),
+          search,
+          if (serverButton != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: serverButton,
+            ),
+          ],
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: heading),
+              const SizedBox(width: 14),
+              Expanded(
+                flex: 3,
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        SizedBox(width: 242, child: search),
+                        ?serverButton,
+                        sort,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (onBack != null) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: HyperlinkButton(
+              onPressed: onBack,
+              child: const Text('Back to local favorites'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

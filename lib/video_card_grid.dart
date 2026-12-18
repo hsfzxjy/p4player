@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -7,18 +6,12 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'app_theme.dart';
 import 'player_chrome.dart';
 import 'video_details.dart';
+import 'video_cover.dart';
 
 class VideoCardGrid extends StatefulWidget {
-  const VideoCardGrid({
-    super.key,
-    required this.items,
-    required this.onOpen,
-    this.onRemove,
-    this.onDetails,
-  });
+  const VideoCardGrid({super.key, required this.items, required this.onOpen});
   final List<VideoRecord> items;
   final ValueChanged<VideoRecord> onOpen;
-  final ValueChanged<VideoRecord>? onRemove, onDetails;
 
   @override
   State<VideoCardGrid> createState() => _VideoCardGridState();
@@ -74,12 +67,6 @@ class _VideoCardGridState extends State<VideoCardGrid> {
                   video: list[i],
                   thumbnailHeight: math.max(72, width * 9 / 16),
                   onOpen: () => widget.onOpen(list[i]),
-                  onDetails: widget.onDetails == null
-                      ? null
-                      : () => widget.onDetails!(list[i]),
-                  onRemove: widget.onRemove == null
-                      ? null
-                      : () => widget.onRemove!(list[i]),
                 ),
               );
             },
@@ -119,47 +106,15 @@ class _VideoCard extends StatelessWidget {
     required this.video,
     required this.thumbnailHeight,
     required this.onOpen,
-    this.onRemove,
-    this.onDetails,
   });
   final VideoRecord video;
   final double thumbnailHeight;
   final VoidCallback onOpen;
-  final VoidCallback? onRemove, onDetails;
 
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final radius = BorderRadius.circular(onDetails == null ? 0 : 8);
-    final placeholder = Center(
-      child: Icon(
-        system.FluentIcons.video_clip_20_regular,
-        color: AppPalette.of(context).muted,
-        size: 30,
-      ),
-    );
-    Widget picture() {
-      if (video.thumbnailFile case final path?) {
-        return Image.file(
-          File(path),
-          fit: BoxFit.cover,
-          width: double.infinity,
-          cacheWidth: 480,
-          errorBuilder: (_, _, _) => placeholder,
-        );
-      }
-      if (video.details.thumbnail case final uri?) {
-        return Image.network(
-          uri.toString(),
-          fit: BoxFit.cover,
-          width: double.infinity,
-          cacheWidth: 480,
-          errorBuilder: (_, _, _) => placeholder,
-        );
-      }
-      return placeholder;
-    }
-
+    const radius = BorderRadius.zero;
     final details = video.details;
     final badge = [
       if (details.width != null && details.height != null)
@@ -175,9 +130,7 @@ class _VideoCard extends StatelessWidget {
             builder: (_, state) => DecoratedBox(
               decoration: BoxDecoration(
                 color: state.isHovered
-                    ? (onDetails == null
-                          ? palette.chrome
-                          : palette.addressFocused)
+                    ? palette.chrome
                     : AppPalette.of(context).surface,
                 border: Border.all(color: AppPalette.of(context).separator),
                 borderRadius: radius,
@@ -194,7 +147,7 @@ class _VideoCard extends StatelessWidget {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            picture(),
+                            VideoThumbnail(video: video),
                             if (badge.isNotEmpty)
                               Positioned(
                                 right: 5,
@@ -246,38 +199,6 @@ class _VideoCard extends StatelessWidget {
             ),
           ),
         ),
-        if (onDetails case final show?)
-          Positioned(
-            top: 5,
-            left: 5,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.surface,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: actionIcon(
-                system.FluentIcons.info_20_regular,
-                'Video details',
-                show,
-              ),
-            ),
-          ),
-        if (onRemove case final remove?)
-          Positioned(
-            top: 5,
-            right: 5,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: AppPalette.of(context).surface,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: actionIcon(
-                system.FluentIcons.dismiss_16_regular,
-                'Remove favorite',
-                remove,
-              ),
-            ),
-          ),
       ],
     );
   }

@@ -308,7 +308,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       await enterAddress(tester, 'p4p://favorites');
-      expect(find.text('Star a video to keep it here.'), findsOneWidget);
+      expect(find.text('No favorites yet'), findsOneWidget);
       await tester.tap(find.byTooltip('Show all tabs'));
       await tester.pumpAndSettle();
       final panel = find.byKey(const ValueKey('workspace-tab-list'));

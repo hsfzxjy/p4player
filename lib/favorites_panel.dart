@@ -1,14 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'browser_history.dart';
 import 'favorite_details_dialog.dart';
-import 'server_connection/favorite_sync.dart';
-import 'video_card_grid.dart';
-import 'video_details.dart';
-import 'server_connection/server_connection.dart';
+import 'favorite_tile.dart';
+import 'favorites_toolbar.dart';
 import 'server_connection/favorite_search.dart';
-import 'server_connection/server_search_panel.dart';
+import 'server_connection/favorite_server_search.dart';
+import 'server_connection/favorite_sync.dart';
+import 'server_connection/server_connection.dart';
 import 'server_connection/sync_records.dart';
+import 'video_details.dart';
 
 class FavoritesPanel extends StatefulWidget {
   const FavoritesPanel({
@@ -33,7 +38,37 @@ class FavoritesPanel extends StatefulWidget {
 }
 
 class _FavoritesPanelState extends State<FavoritesPanel> {
-  String query = '';
+  static const _pageSize = 6;
+  final _query = TextEditingController();
+  final _scroll = ScrollController();
+  late final _remote = FavoriteServerSearch(() {
+    if (mounted) setState(() {});
+  });
+  int _page = 0;
+  bool _byTitle = false;
+
+  bool get _connected =>
+      widget.server?.connected == true && widget.onOpenRemote != null;
+
+  @override
+  void didUpdateWidget(covariant FavoritesPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_connected || !identical(oldWidget.server, widget.server)) {
+      _remote.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _remote.clear();
+    _query.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _top() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
 
   Future<void> _showDetails(VideoRecord card, {RemoteFavorite? result}) async {
     final server = widget.server;
@@ -52,116 +87,332 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
     if (mounted && selected != null) widget.onOpenWebPage?.call(selected);
   }
 
+  void _searchServer({bool more = false}) {
+    if (!more) {
+      _page = 0;
+      _top();
+      FocusScope.of(context).unfocus();
+    }
+    _remote.search(widget.server!, _query.text, more: more);
+  }
+
   @override
   Widget build(BuildContext context) {
-    List<VideoRecord> list;
-    String? invalidQuery;
-    try {
-      list = matchingFavorites(widget.items.reversed, query);
-    } on FormatException catch (error) {
-      list = [];
-      invalidQuery = error.message.toString();
-    }
-    final local = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.items.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-            child: TextBox(
-              placeholder: 'Search titles and context',
-              onChanged: (value) => setState(() => query = value),
-            ),
-          ),
-        if (list.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-            child: Text(
-              invalidQuery ??
-                  (widget.items.isEmpty
-                      ? 'Star a video to keep it here.'
-                      : 'No matching videos.'),
-              style: TextStyle(color: AppPalette.of(context).muted),
-            ),
-          )
-        else
-          Expanded(
-            child: VideoCardGrid(
-              key: ValueKey(query),
-              items: list,
-              onOpen: widget.onOpen,
-              onDetails: _showDetails,
-              onRemove: widget.server?.busy == true
-                  ? null
-                  : (video) => widget.onRemove(video.source),
-            ),
-          ),
-      ],
-    );
     final palette = AppPalette.of(context);
-    final connected =
-        widget.server?.connected == true && widget.onOpenRemote != null;
+    final server = widget.server;
+    final serverResults = _connected && _remote.didSearch;
+    final savedSources = {for (final video in widget.items) video.source};
+    final remotes = <String, RemoteFavorite>{};
+    List<VideoRecord> items;
+    String? problem;
+    if (serverResults) {
+      final local = _remote.localHits
+          .where((video) => savedSources.contains(video.source))
+          .toList();
+      final cachedIds = {
+        for (final video in local) ?server!.serverIdForCard(video),
+      };
+      remotes.addEntries(_remote.hits.map((hit) => MapEntry(hit.videoId, hit)));
+      items = [
+        ...local,
+        for (final hit in _remote.hits)
+          if (!cachedIds.contains(hit.videoId))
+            serverCard(
+              hit.videoId,
+              hit.title,
+              details: hit.details,
+              page: hit.sourcePage,
+            ),
+      ];
+      problem = _remote.problem;
+    } else {
+      try {
+        items = matchingFavorites(widget.items.reversed, _query.text);
+      } on FormatException catch (error) {
+        items = [];
+        problem = error.message.toString();
+      }
+    }
+    if (_byTitle) {
+      items.sort((a, b) {
+        final order = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        return order == 0 ? a.source.compareTo(b.source) : order;
+      });
+    }
+    final pages = math.max(1, (items.length + _pageSize - 1) ~/ _pageSize);
+    final page = math.min(_page, pages - 1);
+    // Keep the cursor on the last surviving page if removal emptied a page.
+    _page = page;
+    final visible = items.skip(page * _pageSize).take(_pageSize).toList();
+
     return ColoredBox(
       color: palette.background,
       child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(12, 8, 14, 8),
-              child: Text(
-                'Favorites',
-                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
-              ),
-            ),
-            const Divider(size: 1),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 920),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            'Saved videos',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact =
+                constraints.maxWidth < 750 ||
+                MediaQuery.textScalerOf(context).scale(14) > 17;
+            final width = math.min(constraints.maxWidth, 1190.0);
+            final gutter = compact ? 16.0 : 34.0;
+            final gap = compact ? 12.0 : 20.0;
+            final columns = width - 2 * gutter < 235 ? 1 : (compact ? 2 : 3);
+            final coverWidth =
+                (width - 2 * gutter - (columns - 1) * gap) / columns;
+            final textScaler = MediaQuery.textScalerOf(context);
+            final tileHeight =
+                coverWidth * 9 / 16 +
+                16 +
+                2.44 * textScaler.scale(FavoriteTile.titleSize(compact)) +
+                1.2 * textScaler.scale(FavoriteTile.sourceSize(compact));
+            final insets = EdgeInsets.symmetric(horizontal: gutter);
+            return Center(
+              child: SizedBox(
+                width: width,
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
+                        compact ? 16 : 22,
+                        gutter,
+                        18,
+                      ),
+                      sliver: SliverToBoxAdapter(
+                        child: FavoritesToolbar(
+                          count: serverResults
+                              ? items.length
+                              : widget.items.length,
+                          compact: compact,
+                          controller: _query,
+                          byTitle: _byTitle,
+                          connected: _connected,
+                          serverResults: serverResults,
+                          onSearchServer:
+                              _connected &&
+                                  !_remote.running &&
+                                  _query.text.trim().isNotEmpty
+                              ? _searchServer
+                              : null,
+                          onBack: serverResults
+                              ? () => setState(() {
+                                  _page = 0;
+                                  _remote.clear();
+                                  _query.clear();
+                                  _top();
+                                })
+                              : null,
+                          onChanged: (_) => setState(() {
+                            _page = 0;
+                            _remote.clear();
+                          }),
+                          onSort: (value) => setState(() {
+                            _byTitle = value;
+                            _page = 0;
+                            _top();
+                          }),
                         ),
-                        Expanded(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: palette.surface,
-                              border: Border.all(color: palette.separator),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: connected
-                                ? ServerSearchPanel(
-                                    connection: widget.server!,
-                                    onOpen: widget.onOpenRemote!,
-                                    onOpenLocal: widget.onOpen,
-                                    onDetails: (card, result) =>
-                                        _showDetails(card, result: result),
-                                    localContent: local,
-                                  )
-                                : local,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    if (serverResults && _remote.running)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
+                        sliver: const SliverToBoxAdapter(child: ProgressBar()),
+                      ),
+                    if (problem != null || serverResults && _remote.replica)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12),
+                        sliver: SliverToBoxAdapter(
+                          child: Text(
+                            problem ?? 'Read-only replica results. Recent changes may be missing.',
+                            style: TextStyle(
+                              color: problem == null
+                                  ? palette.muted
+                                  : palette.error,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (visible.isEmpty && problem == null && !_remote.running)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: Padding(
+                            padding: insets,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  widget.items.isEmpty &&
+                                          _query.text.trim().isEmpty
+                                      ? system.FluentIcons.star_24_regular
+                                      : system.FluentIcons.search_24_regular,
+                                  size: 32,
+                                  color: palette.muted,
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  _query.text.trim().isEmpty
+                                      ? 'No favorites yet'
+                                      : 'No matching videos',
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _query.text.trim().isEmpty
+                                      ? 'Star a video to add it to your library.'
+                                      : 'Try a different title or context.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: palette.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (visible.isNotEmpty) ...[
+                      SliverPadding(
+                        padding: insets,
+                        sliver: SliverGrid.builder(
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: columns,
+                                crossAxisSpacing: gap,
+                                mainAxisSpacing: compact ? 10 : 16,
+                                mainAxisExtent: tileHeight,
+                              ),
+                          itemCount: visible.length,
+                          itemBuilder: (_, index) {
+                            final video = visible[index];
+                            final result = remotes[serverVideoId(video.source)];
+                            final webPage = browserAddress(
+                              video.page?.toString() ?? '',
+                            );
+                            final openWebPage = widget.onOpenWebPage;
+                            return FavoriteTile(
+                              key: ValueKey(video.source),
+                              video: video,
+                              compact: compact,
+                              onOpen: result == null
+                                  ? () => widget.onOpen(video)
+                                  : () => widget.onOpenRemote!(result),
+                              onDetails: () =>
+                                  _showDetails(video, result: result),
+                              onOpenSource:
+                                  webPage == null || openWebPage == null
+                                  ? null
+                                  : () => openWebPage(webPage),
+                              onRemove:
+                                  server?.busy == true ||
+                                      !savedSources.contains(video.source)
+                                  ? null
+                                  : () => widget.onRemove(video.source),
+                            );
+                          },
+                        ),
+                      ),
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 14),
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                if (pages > 1)
+                                  _PageSelector(
+                                    page: page,
+                                    total: pages,
+                                    onSelect: (index) {
+                                      setState(() => _page = index);
+                                      _top();
+                                    },
+                                  ),
+                                if (serverResults && _remote.cursor != null)
+                                  Button(
+                                    onPressed: _remote.running
+                                        ? null
+                                        : () => _searchServer(more: true),
+                                    child: const Text(
+                                      'Load more server results',
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ),
-          ],
+            );
+          },
         ),
       ),
+    );
+  }
+}
+
+class _PageSelector extends StatelessWidget {
+  const _PageSelector({
+    required this.page,
+    required this.total,
+    required this.onSelect,
+  });
+  final int page, total;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final first = math.max(0, math.min(page - 1, total - 3));
+    final palette = AppPalette.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          onPressed: page == 0 ? null : () => onSelect(page - 1),
+          icon: const Icon(
+            system.FluentIcons.chevron_left_20_regular,
+            semanticLabel: 'Previous page',
+          ),
+        ),
+        for (var n = first; n < math.min(first + 3, total); n++)
+          Semantics(
+            selected: n == page,
+            label: 'Page ${n + 1} of $total',
+            child: n == page
+                ? FilledButton(
+                    onPressed: () => onSelect(n),
+                    style: ButtonStyle(
+                      backgroundColor: WidgetStatePropertyAll(
+                        palette.addressFocused,
+                      ),
+                      foregroundColor: WidgetStatePropertyAll(palette.accent),
+                    ),
+                    child: Text('${n + 1}'),
+                  )
+                : HyperlinkButton(
+                    onPressed: () => onSelect(n),
+                    child: Text('${n + 1}'),
+                  ),
+          ),
+        IconButton(
+          onPressed: page == total - 1 ? null : () => onSelect(page + 1),
+          icon: const Icon(
+            system.FluentIcons.chevron_right_20_regular,
+            semanticLabel: 'Next page',
+          ),
+        ),
+      ],
     );
   }
 }
