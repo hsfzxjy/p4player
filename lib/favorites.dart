@@ -1,28 +1,48 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class FavoriteStore {
+import 'browser_history.dart';
+import 'video_details.dart';
+
+class FavoriteStore extends ChangeNotifier {
   FavoriteStore(this._preferences) {
     for (final raw in _preferences.getStringList('favorites') ?? <String>[]) {
       try {
         final value = jsonDecode(raw);
         if (value is List &&
-            (value.length == 2 || value.length == 3) &&
+            value.length >= 2 &&
             value[0] is String &&
             value[1] is String) {
           final source = value[0] as String;
-          _items[source] = value[1] as String;
-          if (value.length == 3 && value[2] is String) {
-            final page = Uri.tryParse(value[2] as String);
-            if (page != null &&
-                page.host.isNotEmpty &&
-                (page.scheme == 'http' || page.scheme == 'https') &&
-                page.userInfo.isEmpty) {
-              _pages[source] = page;
-            }
-          }
+          _items[source] = VideoRecord(
+            source,
+            value[1] as String,
+            page: value.length > 2 && value[2] is String
+                ? browserAddress(value[2] as String)
+                : null,
+          );
+        } else if (value is Map &&
+            value['source'] is String &&
+            value['title'] is String) {
+          final source = value['source'] as String;
+          _items[source] = VideoRecord(
+            source,
+            value['title'] as String,
+            page: value['page'] is String
+                ? browserAddress(value['page'] as String)
+                : null,
+            details: VideoDetails.decode(value['details']),
+            thumbnailFile: value['thumbnailFile'] is String
+                ? value['thumbnailFile'] as String
+                : null,
+          );
         }
       } on FormatException {
         continue;
@@ -31,38 +51,83 @@ class FavoriteStore {
   }
 
   final SharedPreferences _preferences;
-  final Map<String, String> _items = {};
-  final Map<String, Uri> _pages = {};
-  Uri? pageFor(String source) => _pages[source];
-  Map<String, String> get items => Map.unmodifiable(_items);
+  final Map<String, VideoRecord> _items = {};
+  List<VideoRecord> get items => _items.values.toList(growable: false);
   bool contains(String? source) => _items.containsKey(source);
 
-  void toggle(String source, String title, {Uri? page}) {
-    if (contains(source)) {
-      _items.remove(source);
-      _pages.remove(source);
-    } else {
-      _items[source] = title;
-      if (page != null) _pages[source] = page;
-    }
+  void add(VideoRecord video) {
+    _items[video.source] = video;
     _save();
+    notifyListeners();
+  }
+
+  void completeThumbnail(VideoRecord video, String file) {
+    if (!identical(_items[video.source], video)) {
+      unawaited(_deleteThumbnail(file));
+      return;
+    }
+    add(
+      VideoRecord(
+        video.source,
+        video.title,
+        page: video.page,
+        details: video.details,
+        thumbnailFile: file,
+      ),
+    );
   }
 
   void remove(String source) {
-    _items.remove(source);
-    _pages.remove(source);
+    final path = _items.remove(source)?.thumbnailFile;
+    if (path != null) unawaited(_deleteThumbnail(path));
     _save();
+    notifyListeners();
+  }
+
+  Future<void> _deleteThumbnail(String path) async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      final thumbnail = File(path).absolute;
+      final folder = Directory(
+        '${support.path}${Platform.pathSeparator}video-thumbnails',
+      );
+      if (thumbnail.parent.path == folder.path &&
+          RegExp(r'^p4p-[0-9]+-[0-9]+\.png$')
+              .hasMatch(thumbnail.uri.pathSegments.last)) {
+        await thumbnail.delete();
+      }
+    } catch (_) {
+      // Removing an entry should not depend on its thumbnail file.
+    }
+  }
+
+  Future<String?> saveThumbnail(Uint8List png) async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      final folder = await Directory(
+        '${support.path}${Platform.pathSeparator}video-thumbnails',
+      ).create(recursive: true);
+      final file = File(
+        '${folder.path}${Platform.pathSeparator}p4p-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1 << 30)}.png',
+      );
+      await file.writeAsBytes(png);
+      return file.path;
+    } catch (_) {
+      return null;
+    }
   }
 
   void _save() {
     unawaited(
       _preferences.setStringList('favorites', [
-        for (final entry in _items.entries)
-          jsonEncode([
-            entry.key,
-            entry.value,
-            if (_pages[entry.key] case final Uri page) page.toString(),
-          ]),
+        for (final item in _items.values)
+          jsonEncode({
+            'source': item.source,
+            'title': item.title,
+            'page': item.page?.toString(),
+            'details': item.details.encode(),
+            'thumbnailFile': item.thumbnailFile,
+          }),
       ]),
     );
   }

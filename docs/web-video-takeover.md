@@ -161,6 +161,19 @@ non-black, changing frames for direct video, HLS, segmented DASH, and
 manifest-free fragmented MP4. Use this extra screen check on graphics
 configurations that report video dimensions but display a black surface.
 
+### Metadata captured for favorites
+
+When the browser has identified the video, P4player reads bounded text near
+that video and its enclosing article. It prefers a matching schema.org
+`VideoObject`, accessible video labels, figure captions, and nearby headings.
+It keeps relevant paragraphs and publisher descriptions separately, excluding
+navigation, comments, related links, and marked advertising by heuristic.
+An identified child frame can supply its own video metadata; otherwise the
+outer page provides context. Decoder dimensions and duration take precedence.
+Starring saves a small local playback frame, or caches an available publisher
+poster when frame capture is unavailable. Search uses the
+stored title and context; it does not send them to a service.
+
 ### Source map
 
 - [`browser_video_bridge.dart`](../lib/browser_video_bridge.dart),

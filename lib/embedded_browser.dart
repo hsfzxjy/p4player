@@ -16,6 +16,7 @@ import 'media_url_dialog.dart';
 import 'player_chrome.dart';
 import 'app_theme.dart';
 import 'web_video_resolver.dart';
+import 'video_details.dart';
 
 class EmbeddedBrowser extends StatefulWidget {
   const EmbeddedBrowser({
@@ -38,7 +39,7 @@ class EmbeddedBrowser extends StatefulWidget {
   final VoidCallback onChanged;
   final ValueChanged<Uri> onRestoreHistory;
   final Future<bool> Function(WebVideo) onPrepare;
-  final Future<void> Function(WebVideo, Duration) onPlay;
+  final Future<void> Function(WebVideo, Duration, VideoDetails) onPlay;
   final Future<void> Function() onStop;
   final Widget inlinePlayer;
   final bool fullscreen;
@@ -361,6 +362,26 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     return true;
   }
 
+  Future<List<VideoDetails>> _pickerDetails(List<WebVideo> videos) async {
+    try {
+      final result = await controller
+          ?.callAsyncJavaScript(
+            functionBody: 'return window.__p4playerReadVideoDetails?.(ids);',
+            arguments: {'ids': videos.take(100).map((v) => v.anchor).toList()},
+          )
+          .timeout(const Duration(milliseconds: 650));
+      final payload = result?.value;
+      return payload is List
+          ? payload
+                .take(100)
+                .map((item) => VideoDetails.decode(item, fromPage: true))
+                .toList(growable: false)
+          : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   Future<bool> chooseVideo(
     List<WebVideo> videos, {
     List<String>? framePath,
@@ -374,12 +395,17 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     String? token;
     var completed = false;
     try {
+      final previewDetails = !alternatives && videos.length > 1
+          ? await _pickerDetails(videos)
+          : const <VideoDetails>[];
+      if (!mounted || !widget.visible || epoch != navigation) return false;
       final chosen = alternatives || videos.length == 1
           ? videos.first
           : await showDialog<WebVideo>(
               context: context,
               barrierDismissible: true,
-              builder: (_) => WebVideoPicker(videos: videos),
+              builder: (_) =>
+                  WebVideoPicker(videos: videos, details: previewDetails),
             );
       if (!mounted ||
           !widget.visible ||
@@ -493,7 +519,13 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
           seconds is num && seconds.isFinite && seconds > 0 && seconds < 864000
           ? Duration(milliseconds: (seconds * 1000).round())
           : Duration.zero;
-      await widget.onPlay(video, position).timeout(const Duration(seconds: 6));
+      final details = VideoDetails.decode(
+        payload is Map ? payload['details'] : null,
+        fromPage: true,
+      );
+      await widget
+          .onPlay(video, position, details)
+          .timeout(const Duration(seconds: 6));
       if (handoffToken != token) return false;
       completed = true;
       return true;

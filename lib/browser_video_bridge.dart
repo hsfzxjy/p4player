@@ -6,6 +6,7 @@ import 'browser_segmented_dash.dart';
 import 'browser_mp4_probe_script.dart';
 import 'browser_history.dart';
 import 'browser_video_buttons_script.dart';
+import 'browser_video_details_script.dart';
 import 'browser_media_takeover_script.dart';
 import 'browser_shadow_media_script.dart';
 import 'web_video_resolver.dart';
@@ -420,6 +421,7 @@ const browserVideoScript =
     browserMp4ProbeScript +
     browserManifestProbeScript +
     browserDashProjectionScript +
+    browserVideoDetailsScript +
     browserMediaTakeoverScript +
     browserVideoButtonsScript +
     r'''  const bindMediaEvents = (root) => {

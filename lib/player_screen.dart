@@ -16,6 +16,8 @@ import 'controls.dart';
 import 'favorites.dart';
 import 'playback_view.dart';
 import 'web_video_resolver.dart';
+import 'video_details.dart';
+import 'video_thumbnail.dart';
 
 class PlaybackBookmark {
   String? source;
@@ -27,7 +29,7 @@ class PlaybackBookmark {
 typedef PlaybackHost = Widget Function(
   Widget playback,
   Future<bool> Function(WebVideo) prepare,
-  Future<void> Function(WebVideo, Duration) play,
+  Future<void> Function(WebVideo, Duration, VideoDetails) play,
   Future<void> Function() stop,
 );
 
@@ -73,6 +75,7 @@ class PagePlaybackState extends State<PagePlayback> {
   bool _probeMuted = false;
   Uri? _sourcePage;
   var _title = '';
+  VideoDetails _details = const VideoDetails();
   var _opening = false, _full = false, _changingFullscreen = false;
   bool _fullscreenLocked = false, _changingFullscreenLock = false;
   var _playingOperation = 0;
@@ -224,6 +227,7 @@ class PagePlaybackState extends State<PagePlayback> {
       _source = value;
       _sourcePage = media.page;
       _title = media.label;
+      _details = const VideoDetails();
       _probeMuted = handoff;
       _opening = true;
       _error = null;
@@ -368,12 +372,20 @@ class PagePlaybackState extends State<PagePlayback> {
     }
   }
 
-  Future<void> _play(WebVideo video, Duration position) async {
+  Future<void> _play(
+    WebVideo video,
+    Duration position,
+    VideoDetails details,
+  ) async {
     final player = _player;
     final operation = _playingOperation;
     if (player == null || _source != video.uri.toString() || !widget.active) {
       return;
     }
+    setState(() {
+      _details = details;
+      _title = details.title ?? video.label;
+    });
     final old = widget.bookmark;
     final start = old.source == _source && old.page == _sourcePage
         ? old.position
@@ -498,6 +510,41 @@ class PagePlaybackState extends State<PagePlayback> {
     }
   }
 
+  Future<void> _toggleFavorite() async {
+    final source = _source;
+    final player = _player;
+    final store = widget.favorites;
+    if (source == null || player == null) return;
+    if (store.contains(source)) {
+      setState(() => store.remove(source));
+      return;
+    }
+    final state = player.state;
+    final details = VideoDetails(
+      title: _title,
+      width: state.videoParams.w ?? state.videoParams.dw ?? _details.width,
+      height: state.videoParams.h ?? state.videoParams.dh ?? _details.height,
+      duration: state.duration > Duration.zero
+          ? state.duration
+          : _details.duration,
+      thumbnail: _details.thumbnail,
+      context: _details.context,
+    );
+    final record = VideoRecord(
+      source,
+      _title,
+      page: _sourcePage,
+      details: details,
+    );
+    setState(() => store.add(record));
+    final bytes = await captureVideoThumbnail(
+      player,
+      poster: details.thumbnail,
+    );
+    final file = bytes == null ? null : await store.saveThumbnail(bytes);
+    if (file != null) store.completeThumbnail(record, file);
+  }
+
   Widget _playback() {
     final player = _player;
     final video = _video;
@@ -521,13 +568,7 @@ class PagePlaybackState extends State<PagePlayback> {
       error: _error,
       favorite: widget.favorites.contains(_source),
       onFullscreen: toggleFullscreen,
-      onFavorite: () {
-        if (_source case final source?) {
-          setState(
-            () => widget.favorites.toggle(source, _title, page: _sourcePage),
-          );
-        }
-      },
+      onFavorite: () => unawaited(_toggleFavorite()),
     );
   }
 

@@ -1,76 +1,51 @@
+import 'dart:math' as math;
+
 import 'package:fluent_ui/fluent_ui.dart';
 
-import 'app_theme.dart';
+import 'video_card_grid.dart';
+import 'video_details.dart';
 import 'web_video_resolver.dart';
 
 class WebVideoPicker extends StatelessWidget {
-  const WebVideoPicker({super.key, required this.videos});
+  const WebVideoPicker({
+    super.key,
+    required this.videos,
+    this.details = const [],
+  });
 
   final List<WebVideo> videos;
+  final List<VideoDetails> details;
 
   @override
-  Widget build(BuildContext context) => ContentDialog(
-    constraints: const BoxConstraints(maxWidth: 380),
-    style: const ContentDialogThemeData(
-      padding: EdgeInsets.fromLTRB(10, 9, 10, 7),
-      titlePadding: EdgeInsets.fromLTRB(5, 0, 5, 5),
-      titleStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-      bodyPadding: EdgeInsets.zero,
-      actionsPadding: EdgeInsets.fromLTRB(10, 3, 10, 6),
-    ),
-    title: Text('Videos found (${videos.length})'),
-    content: ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 320),
-      child: ListView.separated(
-        shrinkWrap: true,
-        itemCount: videos.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 2),
-        itemBuilder: (context, index) {
-          final video = videos[index];
-          final format = video.format?.toUpperCase() ?? 'VIDEO';
-          return IconButton(
-            style: const ButtonStyle(
-              padding: WidgetStatePropertyAll(
-                EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              ),
-              shape: WidgetStatePropertyAll(RoundedRectangleBorder()),
-            ),
-            onPressed: () => Navigator.of(context).pop(video),
-            icon: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '${index + 1}. ${video.label}',
-                  style: const TextStyle(fontSize: 13),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '$format · ${video.uri.host}${video.uri.path}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppPalette.of(context).muted,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    ),
-    actions: [
-      Button(
-        onPressed: () => Navigator.of(context).pop(),
-        style: const ButtonStyle(
-          padding: WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          ),
+  Widget build(BuildContext context) {
+    final entries = <VideoRecord, WebVideo>{
+      for (final (index, video) in videos.indexed)
+        VideoRecord(
+          video.uri.toString(),
+          '${index + 1}. ${index < details.length ? details[index].title ?? video.label : video.label}',
+          page: video.page,
+          details: index < details.length
+              ? details[index]
+              : const VideoDetails(),
+        ): video,
+    };
+    return ContentDialog(
+      constraints: const BoxConstraints(maxWidth: 600),
+      title: Text('Videos found (${videos.length})'),
+      content: SizedBox(
+        width: 540,
+        height: math.min(380, MediaQuery.sizeOf(context).height * .55),
+        child: VideoCardGrid(
+          items: entries.keys.toList(growable: false),
+          onOpen: (record) => Navigator.of(context).pop(entries[record]),
         ),
-        child: const Text('Cancel', style: TextStyle(fontSize: 12)),
       ),
-    ],
-  );
+      actions: [
+        Button(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
+  }
 }

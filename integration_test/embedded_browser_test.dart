@@ -13,6 +13,7 @@ import 'package:p4player/browser_page_memory.dart';
 import 'package:p4player/embedded_browser.dart';
 import 'package:p4player/page_workspace.dart';
 import 'package:p4player/web_video_resolver.dart';
+import 'package:p4player/video_details.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> waitFor(
@@ -57,7 +58,7 @@ void main() {
                   onChanged: () {},
                   onRestoreHistory: (_) {},
                   onPrepare: (_) async => false,
-                  onPlay: (_, _) async {},
+                  onPlay: (_, _, _) async {},
                   onStop: () async {},
                   inlinePlayer: const SizedBox.shrink(),
                 ),
@@ -160,7 +161,10 @@ void main() {
                 chrome.style.cssText = 'position:absolute;left:0;bottom:0';
                 chrome.textContent = 'site custom control';
                 player.append(video, chrome);
-                document.body.append(player);
+                const section = document.createElement('section');
+                section.innerHTML = '<p>A detailed recording of the stone bridge and nearby cliffs.</p><aside>Unrelated advertisement about scratch tickets.</aside>';
+                section.append(player);
+                document.body.append(section);
               }
             }, 120);
           </script></body></html>''');
@@ -316,6 +320,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final preferences = await SharedPreferences.getInstance();
       WebVideo? selected;
+      VideoDetails? selectedDetails;
       String? failedProbe;
       final browserKey = GlobalKey<EmbeddedBrowserState>();
       var returns = 0;
@@ -375,8 +380,9 @@ void main() {
                         await prepareGate?.future;
                         return candidate.uri.path != failedProbe;
                       },
-                      onPlay: (video, _) async {
+                      onPlay: (video, _, details) async {
                         selected = video;
+                        selectedDetails = details;
                       },
                       onStop: () async {
                         returns++;
@@ -453,6 +459,15 @@ void main() {
       expect(noticeBackground, findsNothing);
       expect(tester.getRect(find.byType(InAppWebView)), initialViewport);
       expect(selected!.uri.path, '/second.mp4');
+      expect(selectedDetails?.title, 'Second fixture');
+      expect(
+        selectedDetails?.context.join(' '),
+        contains('stone bridge and nearby cliffs'),
+      );
+      expect(
+        selectedDetails?.context.join(' '),
+        isNot(contains('scratch tickets')),
+      );
       expect(find.text('Inline fixture playback'), findsOneWidget);
       expect(find.text('p4player'), findsOneWidget);
       expect(browserKey.currentState!.current!.path, '/watch');

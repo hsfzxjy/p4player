@@ -122,6 +122,7 @@ const browserMediaTakeoverScript = r'''
       if (within(root, shadow.host)) lock.observer.observe(shadow, lockOptions);
     }
     const children = await Promise.all(frames.map((frame) => askFrame(frame, token, framePath, source)));
+    lock.childDetails = children.length === 1 && children[0].ok ? children[0].details : null;
     lock.position ||= children.find((child) => Number.isFinite(child.position) && child.position > 0)?.position ?? 0;
     return mediaLock === lock && !lock.lost && quiet && children.every((child) => child.ok === true);
   };
@@ -167,7 +168,12 @@ const browserMediaTakeoverScript = r'''
     observer.observe(element);
     if (document.body) observer.observe(document.body);
     mounted.bounds = layout();
-    return {...mounted.bounds, position: mediaLock.position};
+    const outer = safeVideoDetails(element);
+    const child = mediaLock.childDetails;
+    const details = child ? {...child, title: child.title || outer?.title,
+      thumbnail: child.thumbnail || outer?.thumbnail,
+      context: [...(Array.isArray(child.context) ? child.context : []), ...(outer?.context || [])].slice(0, 24)} : outer;
+    return {...mounted.bounds, position: mediaLock.position, details};
   };
 
   const takeoverMessage = (event, message) => {
@@ -185,7 +191,8 @@ const browserMediaTakeoverScript = r'''
       scheduleVideoButtonLayout();
       acquire.then((ok) => {
         if (!ok) releaseMedia(token, true);
-        post(event.source, 'locked', token, {ok, position: ok ? mediaLock.position : 0});
+        post(event.source, 'locked', token, {ok, position: ok ? mediaLock.position : 0,
+          details: ok ? mediaLock.childDetails || safeVideoDetails(target ?? domMedia(root).find(x => x.matches('video'))) : null});
       });
       return true;
     }

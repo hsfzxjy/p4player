@@ -22,6 +22,7 @@ import 'workspace_navigation.dart';
 import 'workspace_residency.dart';
 import 'workspace_start_page.dart';
 import 'workspace_tab_chrome.dart';
+import 'video_details.dart';
 
 final _videoAddress = Uri.parse('p4p://video');
 
@@ -102,11 +103,13 @@ class _PageWorkspaceState extends State<PageWorkspace> {
           PageDefinition(
             matches: (uri) => _internal(uri, favoritesAddress),
             title: (_) => 'Favorites',
-            build: (_, _) => FavoritesPanel(
-              items: favorites.items,
-              opening: false,
-              onOpen: _openFavorite,
-              onRemove: (source) => setState(() => favorites.remove(source)),
+            build: (_, _) => ListenableBuilder(
+              listenable: favorites,
+              builder: (_, _) => FavoritesPanel(
+                items: favorites.items,
+                onOpen: _openFavorite,
+                onRemove: favorites.remove,
+              ),
             ),
           ),
           PageDefinition(
@@ -190,14 +193,14 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     }
   }
 
-  void _openFavorite(String source, String title) {
-    final uri = workspaceAddress(source);
+  void _openFavorite(VideoRecord video) {
+    final uri = workspaceAddress(video.source);
     if (uri == null) return;
-    final referer = favorites.pageFor(source);
+    final referer = video.page;
     final address = browserAddress(uri.toString()) == null
         ? uri
         : _streamAddress(uri);
-    nav.open(address, title: title, referer: referer);
+    nav.open(address, title: video.title, referer: referer);
   }
 
   EmbeddedBrowserState? _browser(PageEntry entry) {
