@@ -1,4 +1,4 @@
-# P4player v1 signing profile
+# P4Player v1 signing profile
 
 This profile is normative for the review draft. Use pure Ed25519 ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032.html#section-5.1)), canonical UTF-8 JSON ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785.html)), SHA-256, and canonical unpadded base64url. Do not sign presentation YAML, locale-dependent strings, or a reserialized HTTP body. The separate HTTP Message Signatures profile signs HTTP fields and a digest of the original body bytes, not these application record preimages.
 

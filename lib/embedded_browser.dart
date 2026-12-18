@@ -548,7 +548,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     if (mounted) {
       setState(
         () => error =
-            'p4player playback failed. The webpage player was restored.',
+            'P4Player playback failed. The webpage player was restored.',
       );
     }
   }
@@ -651,7 +651,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
                                   vertical: 4,
                                 ),
                                 child: Text(
-                                  'p4player',
+                                  'P4Player',
                                   style: TextStyle(color: Colors.white),
                                 ),
                               ),
@@ -877,8 +877,8 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
                     noticeError ??
                     (openingVideo
                         ? probeCount > 1
-                              ? 'Opening in p4player ($probeIndex/$probeCount)...'
-                              : 'Opening in p4player...'
+                              ? 'Opening in P4Player ($probeIndex/$probeCount)...'
+                              : 'Opening in P4Player...'
                         : 'Opening browser...'),
                 isError: noticeError != null,
                 actionLabel: noticeError != null

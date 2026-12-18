@@ -2,7 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
-const windowsUiFontFamily = 'P4player Noto Sans SC';
+const windowsUiFontFamily = 'P4Player Noto Sans SC';
 const windowsUiFontAsset = 'fonts/NotoSansSC.ttf';
 
 String? get appUiFontFamily => defaultTargetPlatform == TargetPlatform.windows

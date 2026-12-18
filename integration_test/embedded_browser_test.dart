@@ -97,7 +97,7 @@ void main() {
       browser.handoffToken = 'fixture-token';
     });
     await tester.pump();
-    expectFloatingNotice('Opening in p4player...');
+    expectFloatingNotice('Opening in P4Player...');
     await tester.tap(find.byKey(const ValueKey('cancel-browser-opening')));
     await waitFor(
       tester,
@@ -434,7 +434,7 @@ void main() {
       await tester.tap(secondChoice);
       await waitFor(
         tester,
-        () => find.textContaining('Opening in p4player').evaluate().isNotEmpty,
+        () => find.textContaining('Opening in P4Player').evaluate().isNotEmpty,
         'opening notice remains visible while preparing playback',
       );
       expect(tester.getRect(find.byType(InAppWebView)), initialViewport);
@@ -469,7 +469,7 @@ void main() {
         isNot(contains('scratch tickets')),
       );
       expect(find.text('Inline fixture playback'), findsOneWidget);
-      expect(find.text('p4player'), findsOneWidget);
+      expect(find.text('P4Player'), findsOneWidget);
       expect(browserKey.currentState!.current!.path, '/watch');
       final originalOpacity = await browserKey.currentState!.controller!
           .evaluateJavascript(

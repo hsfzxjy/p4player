@@ -1,6 +1,6 @@
-# p4player
+# P4Player
 
-p4player is a personal video player for Windows and Android. Its first playable build focuses on responsive playback controls inspired by Bilibili. It uses Flutter, `media_kit`, and `fluent_ui`.
+P4Player is a personal video player for Windows and Android. Its first playable build focuses on responsive playback controls inspired by Bilibili. It uses Flutter, `media_kit`, and `fluent_ui`.
 
 ## Pages and tabs
 
@@ -13,11 +13,11 @@ The address bar opens websites, local video files, and internal pages. Paste an 
 
 ### Built-in browser
 
-Enter a webpage URL in the address bar. Start a video using the website controls. If p4player identifies a single playable source, it prepares the stream and switches to its own controls in place after the site player confirms it has stopped. Otherwise the site player remains available, or use **Play here** to pick a detected source. Close the inline player to restore the website controls. Fullscreen playback hides the tab and address UI as well as the Windows title bar or Android bottom bar.
+Enter a webpage URL in the address bar. Start a video using the website controls. If P4Player identifies a single playable source, it prepares the stream and switches to its own controls in place after the site player confirms it has stopped. Otherwise the site player remains available, or use **Play here** to pick a detected source. Close the inline player to restore the website controls. Fullscreen playback hides the tab and address UI as well as the Windows title bar or Android bottom bar.
 
 The browser has its own cookies, storage, cache, and history. It does not read or modify profiles belonging to Chrome, Edge, or another browser. Windows uses an isolated WebView2 user data folder under the application's local data directory; Android uses its application sandbox.
 
-Video takeover handles exposed HTTP(S) media sources, including dynamically inserted video elements, inline player configuration, and detectable HLS or DASH requests. The browser process owns any blob URLs. p4player does not export browser credentials or bypass DRM; a browser-only or session-bound video may therefore remain in the WebView.
+Video takeover handles exposed HTTP(S) media sources, including dynamically inserted video elements, inline player configuration, and detectable HLS or DASH requests. The browser process owns any blob URLs. P4Player does not export browser credentials or bypass DRM; a browser-only or session-bound video may therefore remain in the WebView.
 
 See [Web video discovery and takeover](docs/web-video-takeover.md) for supported source patterns, the handoff sequence, and troubleshooting.
 

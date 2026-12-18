@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "io.github.hsfzxjy" "\0"
-            VALUE "FileDescription", "p4player" "\0"
+            VALUE "FileDescription", "P4Player" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "p4player" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 io.github.hsfzxjy. All rights reserved." "\0"
             VALUE "OriginalFilename", "p4player.exe" "\0"
-            VALUE "ProductName", "p4player" "\0"
+            VALUE "ProductName", "P4Player" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

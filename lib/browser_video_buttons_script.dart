@@ -52,7 +52,7 @@ const browserVideoButtonsScript = r'''
     if (button.disabled === isProtected && button.textContent) return;
     button.disabled = isProtected;
     button.textContent = isProtected ? 'DRM' : '\u25b6 p4p';
-    button.title = isProtected ? 'DRM-protected video: p4player cannot take over' : 'Play in p4player';
+    button.title = isProtected ? 'DRM-protected video: P4Player cannot take over' : 'Play in P4Player';
     button.setAttribute('aria-label', button.title);
   };
   const updateVideoButtons = (videos) => {

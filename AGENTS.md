@@ -4,7 +4,7 @@ Check Git status and recent commits before editing.
 
 ## Product and UX principles
 
-- **Unify playback.** P4player exists to make web video feel like it has one player. When the request leaves room for judgment, prioritize changes that bring more videos into the same reliable, customizable playback experience or make that experience easier to use.
+- **Unify playback.** P4Player exists to make web video feel like it has one player. When the request leaves room for judgment, prioritize changes that bring more videos into the same reliable, customizable playback experience or make that experience easier to use.
 - **Preserve context.** Organize the app around pages. Let users watch where they found the video, move between pages without losing their place, and return to the original page experience when they stop. If takeover cannot work reliably, say so plainly and leave the site player usable.
 - **Keep the interface quiet and stable.** Make common actions easy to find without crowding the content. Temporary feedback should never shift the content or move the controls a user is about to touch.
 - **Keep behavior consistent, adapt the interaction.** Windows and Android should offer the same capabilities and predictable outcomes, with controls that suit mouse, keyboard, or touch. Make frequent actions immediate, choose sensible defaults, and let users tune the controls and motion that affect how playback feels.

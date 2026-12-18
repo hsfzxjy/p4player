@@ -23,7 +23,7 @@ the browser player can be safely stopped.
 
 ## Discovery by source pattern
 
-| Pattern | How P4player discovers it | How takeover proceeds |
+| Pattern | How P4Player discovers it | How takeover proceeds |
 | --- | --- | --- |
 | Direct HTML video | Read `currentSrc`, the element's `src`, and child `<source>` elements. Associate them with the actual video rectangle. | Try the active source first and then eligible alternatives. The native player opens the URL directly and seeks where supported. |
 | Video inserted by JavaScript or put inside an open Shadow DOM | Observe relevant DOM changes and media events. Discover existing and newly attached open roots, including non-composed media events inside them. Ignore empty placeholders when they would compete with a sourced video in the same shadow root. | Treat the actual media element as the anchor. Closed roots are not entered. |
@@ -120,7 +120,7 @@ flutter test integration_test/public_web_video_test.dart -d windows --dart-defin
 The packaged Chrome version of [FetchV](https://fetchv.net/) was reviewed
 statically for this change. Its browser-extension response events and
 response-header classification are separate from recording via MSE hooks and
-MediaRecorder. P4player borrows the signal, not the extension code, request
+MediaRecorder. P4Player borrows the signal, not the extension code, request
 privileges, or recorder. Browser credentials, protected buffers, and videos
 that are only playable in the website remain outside native takeover.
 
@@ -163,7 +163,7 @@ configurations that report video dimensions but display a black surface.
 
 ### Metadata captured for favorites
 
-When the browser has identified the video, P4player reads bounded text near
+When the browser has identified the video, P4Player reads bounded text near
 that video and its enclosing article. It prefers a matching schema.org
 `VideoObject`, accessible video labels, figure captions, and nearby headings.
 It keeps relevant paragraphs and publisher descriptions separately, excluding

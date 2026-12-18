@@ -1,5 +1,5 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-title: P4player shared wire schemas
+title: P4Player shared wire schemas
 $defs:
   Id: {type: string, minLength: 1, maxLength: 128, description: 'Opaque, case-sensitive ID scoped by its field.'}
   TenantId: {type: string, pattern: '^p4t1_[A-Za-z0-9_-]{43}$'}

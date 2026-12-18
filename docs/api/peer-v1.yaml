@@ -1,6 +1,6 @@
 openapi: 3.1.1
 info:
-  title: P4player Federation Peer API
+  title: P4Player Federation Peer API
   version: 1.0.0-draft
   description: 'Tenant-scoped server-to-server calls over HTTPS. Required signature profile and semantic checks: README.md
     and ../sync-federation-spec.md.'

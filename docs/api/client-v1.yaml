@@ -1,6 +1,6 @@
 openapi: 3.1.1
 info:
-  title: P4player Client API
+  title: P4Player Client API
   version: 1.0.0-draft
   description: Review draft. Semantics and cross-field checks are in ../sync-federation-spec.md and README.md.
 paths:

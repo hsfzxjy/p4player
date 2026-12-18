@@ -45,7 +45,7 @@ class P4PlayerApp extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: settings,
     builder: (context, home) => FluentApp(
-      title: 'p4player',
+      title: 'P4Player',
       debugShowCheckedModeBanner: false,
       themeMode: settings.nightMode ? ThemeMode.dark : ThemeMode.light,
       theme: AppPalette.day.theme,
