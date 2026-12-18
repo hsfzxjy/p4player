@@ -1,7 +1,7 @@
-# P4Player
-
-<img src="docs/branding/p4player.png" alt="P4Player logo" width="128" height="128" />
-
+<center>
+<img src="docs/branding/p4player.png" alt="P4Player logo" width="96" height="96" />
+<h1>P4Player</h1>
+</center>
 P4Player is a personal video player for Windows and Android. Its first playable build focuses on responsive playback controls inspired by Bilibili. It uses Flutter, `media_kit`, and `fluent_ui`.
 
 ## Optional server
@@ -30,10 +30,10 @@ See [Web video discovery and takeover](docs/web-video-takeover.md) for supported
 
 ### Default controls
 
-| Windows | Android |
-| --- | --- |
-| Space plays or pauses. Left and Right seek five seconds. | Tap to show or hide controls. Double-tap the left or right half to seek. |
-| Double-click or F toggles fullscreen. Escape exits. | Drag horizontally to preview a time, then release to seek. |
+| Windows                                                           | Android                                                                                                                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Space plays or pauses. Left and Right seek five seconds.          | Tap to show or hide controls. Double-tap the left or right half to seek.                                                                      |
+| Double-click or F toggles fullscreen. Escape exits.               | Drag horizontally to preview a time, then release to seek.                                                                                    |
 | Mouse wheel or Up/Down adjusts the player volume. M toggles mute. | Swipe vertically on the left for app brightness or on the right for volume. Hold for 2x playback, then release to restore the previous speed. |
 
 Keyboard mappings, wheel behavior, seek distance, and touch controls can be changed in settings. The overlay hides during playback when idle and reappears on hover or tap.
