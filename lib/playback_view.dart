@@ -33,6 +33,7 @@ class PlaybackView extends StatefulWidget {
     required this.remoteSource,
     required this.opening,
     required this.full,
+    required this.inline,
     required this.locked,
     this.onToggleLock,
     required this.error,
@@ -47,7 +48,7 @@ class PlaybackView extends StatefulWidget {
   final FocusNode focusNode;
   final String title;
   final String? error, remoteSource;
-  final bool hasSource, opening, full, locked, favorite, active;
+  final bool hasSource, opening, full, inline, locked, favorite, active;
   final Future<void> Function()? onToggleLock;
   final VoidCallback onFullscreen, onFavorite;
 
@@ -638,7 +639,9 @@ class _PlaybackViewState extends State<PlaybackView> {
     focusNode: widget.focusNode,
     onKeyEvent: keyboard,
     child: ClipRRect(
-      borderRadius: BorderRadius.circular(widget.full ? 0 : 9),
+      borderRadius: widget.inline && !widget.full
+          ? const BorderRadius.all(Radius.circular(9))
+          : BorderRadius.zero,
       child: ColoredBox(
         color: widget.hasSource
             ? const Color(0xff090b0e)

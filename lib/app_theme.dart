@@ -22,6 +22,8 @@ class AppPalette {
     required this.surface,
     required this.chrome,
     required this.separator,
+    required this.addressIdle,
+    required this.addressFocused,
     required this.accent,
     required this.muted,
     required this.error,
@@ -33,6 +35,8 @@ class AppPalette {
     surface: Color(0xffffffff),
     chrome: Color(0xffe9eff5),
     separator: Color(0xffcbd6e1),
+    addressIdle: Color(0xfff2f5f8),
+    addressFocused: Color(0xffdde8f3),
     accent: Color(0xff185c99),
     muted: Color(0xff4d6070),
     error: Color(0xffa12628),
@@ -44,6 +48,8 @@ class AppPalette {
     surface: Color(0xff1a1f25),
     chrome: Color(0xff1a1f25),
     separator: Color(0xff313840),
+    addressIdle: Color(0xff303943),
+    addressFocused: Color(0xff3d4d60),
     accent: Color(0xff83c5ed),
     muted: Color(0xffa4afbc),
     error: Color(0xffffaaa7),
@@ -54,6 +60,7 @@ class AppPalette {
 
   final Brightness brightness;
   final Color background, surface, chrome, separator, accent, muted, error;
+  final Color addressIdle, addressFocused;
 
   Color get desktopToolbar =>
       brightness == Brightness.dark ? const Color(0xff252d36) : surface;

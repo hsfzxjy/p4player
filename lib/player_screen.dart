@@ -563,6 +563,7 @@ class PagePlaybackState extends State<PagePlayback> {
       remoteSource: _source != null && isMediaUrl(_source!) ? _source : null,
       opening: _opening,
       full: _full,
+      inline: widget.host != null,
       locked: _fullscreenLocked,
       onToggleLock: Platform.isAndroid && _full ? _toggleFullscreenLock : null,
       error: _error,

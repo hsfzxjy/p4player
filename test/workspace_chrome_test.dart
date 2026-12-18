@@ -1,5 +1,6 @@
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/app_settings.dart';
@@ -37,6 +38,102 @@ Future<void> enterAddress(WidgetTester tester, String address) async {
 }
 
 void main() {
+  for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
+    for (final palette in [AppPalette.day, AppPalette.night]) {
+      testWidgets(
+        'address field is flat in both focus states on $platform, ${palette.brightness}',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = platform;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = const Size(800, 600);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+          SharedPreferences.setMockInitialValues({});
+          final settings = AppSettings(await SharedPreferences.getInstance());
+          final capture = GlobalKey();
+          final field = find.byKey(const ValueKey('workspace-address'));
+          final title = find.byKey(const ValueKey('workspace-address-title'));
+          final row = find.byKey(const ValueKey('workspace-address-row'));
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: capture,
+              child: FluentApp(
+                themeMode: palette.brightness == Brightness.dark
+                    ? ThemeMode.dark
+                    : ThemeMode.light,
+                theme: AppPalette.day.theme,
+                darkTheme: AppPalette.night.theme,
+                home: PageWorkspace(settings: settings),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          Future<void> expectFlatFill(Finder visibleField, Color fill) async {
+            final bounds = tester.getRect(visibleField);
+            final inside = [
+              Offset(bounds.center.dx, bounds.center.dy),
+              Offset(bounds.center.dx, bounds.bottom - 1),
+              Offset(bounds.left + 1, bounds.center.dy),
+            ];
+            final outside = Offset(
+              tester.getRect(row).left + 2,
+              bounds.center.dy,
+            );
+            final boundary =
+                capture.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            await tester.runAsync(() async {
+              final image = await boundary.toImage();
+              try {
+                final data = (await image.toByteData())!;
+                Color pixel(Offset point) {
+                  final index =
+                      4 * (point.dy.floor() * image.width + point.dx.floor());
+                  return Color.fromARGB(
+                    data.getUint8(index + 3),
+                    data.getUint8(index),
+                    data.getUint8(index + 1),
+                    data.getUint8(index + 2),
+                  );
+                }
+
+                for (final point in inside) {
+                  expect(pixel(point), fill, reason: 'field pixel at $point');
+                }
+                expect(
+                  pixel(outside),
+                  platform == TargetPlatform.android
+                      ? palette.chrome
+                      : palette.desktopToolbar,
+                );
+                expect(pixel(outside), isNot(fill));
+              } finally {
+                image.dispose();
+              }
+            });
+          }
+
+          expect(palette.addressIdle, isNot(palette.addressFocused));
+          final initialField = title.evaluate().isEmpty ? field : title;
+          await expectFlatFill(initialField, palette.addressIdle);
+          final initialBounds = tester.getRect(initialField);
+          await tester.tap(initialField);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(field), initialBounds);
+          await expectFlatFill(field, palette.addressFocused);
+          await tester.tap(find.text('Open a video or browse to a page.'));
+          await tester.pumpAndSettle();
+          await expectFlatFill(initialField, palette.addressIdle);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          settings.dispose();
+        },
+      );
+    }
+  }
+
   testWidgets('mobile tab overlay is above five buttons and clips both lines', (
     tester,
   ) async {

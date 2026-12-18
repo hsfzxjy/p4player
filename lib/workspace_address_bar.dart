@@ -241,7 +241,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
   Widget build(BuildContext context) {
     final videoCount = widget.videoCount;
     final palette = AppPalette.of(context);
-    final resources = FluentTheme.of(context).resources;
+    const addressRadius = BorderRadius.all(Radius.circular(4));
     final items = [
       if (widget.mobile && videoCount != null)
         MenuFlyoutItem(
@@ -281,6 +281,19 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
               child: TextBox(
                 key: const ValueKey('workspace-address'),
                 controller: input,
+                decoration: WidgetStateProperty.resolveWith(
+                  (states) => BoxDecoration(
+                    color: states.isFocused
+                        ? palette.addressFocused
+                        : palette.addressIdle,
+                    borderRadius: addressRadius,
+                    border: const Border(),
+                  ),
+                ),
+                // Fluent's TextBox merges these with its default strokes.
+                foregroundDecoration: const WidgetStatePropertyAll(
+                  BoxDecoration(border: Border()),
+                ),
                 padding: widget.mobile
                     ? kTextBoxPadding
                     : const EdgeInsetsDirectional.fromSTEB(9, 3, 5, 3),
@@ -312,20 +325,9 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                 key: const ValueKey('workspace-address-title'),
                 style: ButtonStyle(
                   padding: const WidgetStatePropertyAll(kTextBoxPadding),
-                  backgroundColor: WidgetStateProperty.resolveWith(
-                    (states) =>
-                        states.contains(WidgetState.hovered) ||
-                            states.contains(WidgetState.pressed)
-                        ? resources.controlFillColorSecondary
-                        : resources.controlFillColorDisabled,
-                  ),
-                  shape: WidgetStatePropertyAll(
-                    RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                      side: BorderSide(
-                        color: resources.controlStrokeColorDefault,
-                      ),
-                    ),
+                  backgroundColor: WidgetStatePropertyAll(palette.addressIdle),
+                  shape: const WidgetStatePropertyAll(
+                    RoundedRectangleBorder(borderRadius: addressRadius),
                   ),
                 ),
                 onPressed: widget.focus.requestFocus,
