@@ -10,6 +10,7 @@ import 'package:p4player/server_connection/connection_profile.dart';
 import 'package:p4player/server_connection/connection_protocol.dart';
 import 'package:p4player/server_connection/connection_storage.dart';
 import 'package:p4player/server_connection/server_connection.dart';
+import 'package:p4player/server_connection/tenant_identicon.dart';
 import 'package:p4player/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,6 +25,19 @@ class _LocalProfileProtocol extends ConnectionProtocol {
 }
 
 void main() {
+  test('the identicon algorithm has fixed color and shape vectors', () {
+    const a = 'p4t1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    const b = 'p4t1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA';
+    expect(TenantIdenticon(a).pattern, (
+      cells: 0x7e30,
+      ink: const Color(0xff926618),
+    ));
+    expect(TenantIdenticon(b).pattern, (
+      cells: 0xd36,
+      ink: const Color(0xff6a547a),
+    ));
+  });
+
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets('settings show and copy the saved tenant ID on $platform', (
       tester,
@@ -91,6 +105,10 @@ void main() {
       );
       expect(find.text('Tenant ID'), findsOneWidget);
       expect(find.text(tenant), findsOneWidget);
+      expect(
+        tester.widget<TenantIdenticon>(find.byType(TenantIdenticon)).pattern,
+        (cells: 0x7e30, ink: const Color(0xff926618)),
+      );
       await tester.tap(find.text('Copy ID'));
       await tester.pump();
       expect(clipboard, tenant);
@@ -98,6 +116,7 @@ void main() {
       await tester.tap(find.text('Pause'));
       await tester.pumpAndSettle();
       expect(find.text('Server connection paused'), findsOneWidget);
+      expect(find.byType(TenantIdenticon), findsOneWidget);
       expect(find.text(tenant), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());

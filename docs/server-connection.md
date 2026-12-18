@@ -30,7 +30,10 @@ a certificate issued to a different name.
    not an automatic reconnect.
 
 The saved profile's **Tenant ID** is visible under **Server connection**
-while connected or paused. Use **Copy ID** to copy it.
+while connected or paused. Use **Copy ID** to copy it. The symmetric pixel
+avatar is generated on-device using a fixed SHA-256-based algorithm. It
+looks the same on every device for the same ID; compare the full ID when
+the distinction matters.
 
 ## Search and sync
 

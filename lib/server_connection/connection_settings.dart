@@ -8,6 +8,7 @@ import 'pairing_qr.dart';
 import 'pairing_qr_image.dart';
 import 'pairing_qr_scanner.dart';
 import 'server_connection.dart';
+import 'tenant_identicon.dart';
 
 class ConnectionSettings extends StatefulWidget {
   const ConnectionSettings({super.key, required this.connection});
@@ -195,6 +196,8 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
               Text('Tenant ID', style: TextStyle(color: muted)),
               Row(
                 children: [
+                  TenantIdenticon(id),
+                  const SizedBox(width: 8),
                   Expanded(child: SelectableText(id)),
                   const SizedBox(width: 8),
                   Button(
