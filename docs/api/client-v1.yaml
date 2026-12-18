@@ -940,6 +940,8 @@ components:
     EnrollmentChallengeRequest:
       type: object
       properties:
+        tenant_id: {$ref: './common.yaml#/$defs/TenantId'}
+        library_id: {$ref: './common.yaml#/$defs/Id'}
         claim_id: {$ref: ./common.yaml#/$defs/Id}
         purpose:
           type: string
@@ -949,12 +951,17 @@ components:
           - pair_device
         invitation: {type: string, minLength: 1, maxLength: 2048, description: One-time scoped invitation secret; never log.}
       required:
+      - tenant_id
+      - library_id
       - claim_id
       - purpose
       - invitation
     EnrollmentChallengeResponse:
       type: object
       properties:
+        tenant_id: {$ref: './common.yaml#/$defs/TenantId'}
+        library_id: {$ref: './common.yaml#/$defs/Id'}
+        destination_node_key: {$ref: './common.yaml#/$defs/PublicKey'}
         claim_id: {$ref: ./common.yaml#/$defs/Id}
         challenge_id: {$ref: ./common.yaml#/$defs/Id}
         invitation_id: {$ref: ./common.yaml#/$defs/Id}
@@ -969,6 +976,9 @@ components:
         nonce: {type: string, minLength: 1, maxLength: 128, description: Fresh server nonce (unpadded base64url).}
         expires_at: {type: string, format: date-time}
       required:
+      - tenant_id
+      - library_id
+      - destination_node_key
       - claim_id
       - challenge_id
       - invitation_id
@@ -984,6 +994,7 @@ components:
         tenant_id: {$ref: ./common.yaml#/$defs/TenantId}
         library_id: {$ref: ./common.yaml#/$defs/Id}
         charter: {$ref: ./common.yaml#/$defs/Charter}
+        genesis_manifest: {$ref: './common.yaml#/$defs/OwnerManifest', description: Required for new_tenant only.}
         charter_digest: {$ref: ./common.yaml#/$defs/Digest}
         owner_key_version: {$ref: ./common.yaml#/$defs/Counter}
         owner_delegations:
@@ -1029,7 +1040,6 @@ components:
         - status
         - claim_id
         - federation
-        - device
       - type: object
         properties:
           status: {const: admitted_pending_membership}

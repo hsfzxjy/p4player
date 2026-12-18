@@ -61,3 +61,7 @@ Self-hosted favorites sync and encrypted video support are not part of this buil
 ## License
 
 Licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
+
+## VPS sync server
+
+The [VPS server implementation](server/vps/README.md) includes Linux build instructions and reproducible local HTTPS federation tests. The sync protocol and application UI remain independently versioned.

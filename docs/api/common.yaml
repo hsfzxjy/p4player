@@ -812,6 +812,13 @@ $defs:
       - kind
       - charter
       - federation
+    - type: object
+      properties:
+        kind: {const: journal_entry}
+        entry: {$ref: '#/$defs/CommitEntry'}
+      required:
+      - kind
+      - entry
   DeviceGrant:
     type: object
     properties:
@@ -848,3 +855,37 @@ $defs:
       - commit_seq
       - kind
       - device_id
+  CommitEntry:
+    type: object
+    properties:
+      epoch: {$ref: '#/$defs/Counter'}
+      previous_checkpoint: {$ref: '#/$defs/Checkpoint'}
+      checkpoint: {$ref: '#/$defs/Checkpoint'}
+      changes:
+        type: array
+        items: {$ref: '#/$defs/PeerChange'}
+        minItems: 0
+        maxItems: 256
+      device_id:
+        anyOf:
+        - {$ref: '#/$defs/Id'}
+        - {type: 'null'}
+      operation_digest:
+        anyOf:
+        - {$ref: '#/$defs/Digest'}
+        - {type: 'null'}
+      receipt:
+        anyOf:
+        - {$ref: '#/$defs/Receipt'}
+        - {type: 'null'}
+        description: Null for node-internal authorization history; such entries still advance the commit chain.
+      proof: {$ref: '#/$defs/NodeSignature'}
+    required:
+    - epoch
+    - previous_checkpoint
+    - checkpoint
+    - changes
+    - device_id
+    - operation_digest
+    - receipt
+    - proof
