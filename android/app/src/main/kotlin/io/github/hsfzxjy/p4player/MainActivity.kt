@@ -6,6 +6,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var credentialChannel: MethodChannel? = null
     private var orientationBeforeFullscreen: Int? = null
     private var fullscreenOrientation: Int? = null
     private var fullscreenRotationLocked = false
@@ -18,6 +19,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        credentialChannel = ServerCredentialProtection.configure(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "p4player/fullscreen_orientation",
@@ -62,5 +64,11 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        credentialChannel?.setMethodCallHandler(null)
+        credentialChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 }
