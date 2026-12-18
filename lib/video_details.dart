@@ -65,12 +65,14 @@ class VideoRecord {
     this.page,
     this.details = const VideoDetails(),
     this.thumbnailFile,
+    this.mediaVerified = false,
   }) : _searchText = [title, ...details.context].join('\n').toLowerCase();
 
   final String source, title;
   final Uri? page;
   final VideoDetails details;
   final String? thumbnailFile;
+  final bool mediaVerified;
   final String _searchText;
 
   bool matches(Iterable<String> terms) => terms.every(_searchText.contains);

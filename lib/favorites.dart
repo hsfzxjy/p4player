@@ -39,6 +39,7 @@ class FavoriteStore extends ChangeNotifier {
                 ? browserAddress(value['page'] as String)
                 : null,
             details: VideoDetails.decode(value['details']),
+            mediaVerified: value['mediaVerified'] == true,
             thumbnailFile: value['thumbnailFile'] is String
                 ? value['thumbnailFile'] as String
                 : null,
@@ -72,6 +73,7 @@ class FavoriteStore extends ChangeNotifier {
         video.title,
         page: video.page,
         details: video.details,
+        mediaVerified: video.mediaVerified,
         thumbnailFile: file,
       ),
     );
@@ -126,6 +128,7 @@ class FavoriteStore extends ChangeNotifier {
             'title': item.title,
             'page': item.page?.toString(),
             'details': item.details.encode(),
+            if (item.mediaVerified) 'mediaVerified': true,
             'thumbnailFile': item.thumbnailFile,
           }),
       ]),

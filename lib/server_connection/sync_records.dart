@@ -17,7 +17,7 @@ final _httpPattern = RegExp(
   caseSensitive: false,
 );
 final _mediaExtension = RegExp(
-  r'\.(?:mp4|m4v|webm|mov|mkv|ogv|avi|mpeg|mpg)$',
+  r'\.(?:mp4|m4v|webm|mov|mkv|ogv|avi|mpeg|mpg|m3u8|mpd)$',
   caseSensitive: false,
 );
 final _urlInsideText = RegExp(
@@ -40,6 +40,8 @@ bool _secretKey(String key) {
       raw.startsWith('x-goog-') ||
       raw.startsWith('x-ms-') ||
       flat.endsWith('signature') ||
+      flat.endsWith('token') ||
+      flat.endsWith('sessionid') ||
       const {
         'token',
         'accesstoken',
@@ -66,30 +68,92 @@ bool _secretKey(String key) {
         'xtoken',
         'secret',
         'accesskey',
+        'accessticket',
+        'signed',
+        'sign',
+        'hmac',
+        'mac',
+        'bearer',
+        'expiry',
+        'expiration',
+        'exp',
+        'setcookie',
+        'credentials',
+        'ticket',
+        'wstime',
+        'wssecret',
       }.contains(flat);
 }
 
-bool _looksLikeToken(String value) =>
-    value.length > 48 && RegExp(r'^[a-zA-Z0-9_.~+/=-]+$').hasMatch(value);
+final _opaqueToken = RegExp(r'^[a-zA-Z0-9_.~+/=-]+$');
+final _jwt = RegExp(r'^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$');
+final _wrappedUrl = RegExp(
+  r'^(?:https?://|blob:|data:|file:|content:|asset:)',
+  caseSensitive: false,
+);
+final _control = RegExp(r'[\x00-\x1f\x7f]');
+final _unresolvedEscape = RegExp(r'%[0-9a-fA-F]{2}');
+final _credentialPart = RegExp(r'(?:^|[&?;#\s])([^&?;#=\s]+)=');
+
+bool _unsafeUrlPart(
+  String value, {
+  bool nestedValue = false,
+  bool parameterName = false,
+}) {
+  // Query/path accessors decode once. Inspect additional escaping without
+  // ever rewriting the URL to be synced.
+  for (var pass = 0; pass < 3; pass++) {
+    if ((parameterName && _secretKey(value)) ||
+        _control.hasMatch(value) ||
+        _secretInsideText.hasMatch(value) ||
+        _jwt.hasMatch(value) ||
+        _credentialPart.allMatches(value).any((m) => _secretKey(m.group(1)!)) ||
+        (nestedValue &&
+            (_pathInsideText.hasMatch(value) || _wrappedUrl.hasMatch(value))) ||
+        (value.length > 48 && _opaqueToken.hasMatch(value))) {
+      return true;
+    }
+    if (!_unresolvedEscape.hasMatch(value)) return false;
+    value = Uri.decodeComponent(value);
+  }
+  return true;
+}
 
 bool _safeParameters(Map<String, List<String>> values) => !values.entries.any(
   (entry) =>
-      _secretKey(entry.key) ||
-      entry.value.any(
-        (value) =>
-            _looksLikeToken(value) ||
-            _secretInsideText.hasMatch(value) ||
-            _pathInsideText.hasMatch(value) ||
-            value.toLowerCase().startsWith('file:'),
-      ),
+      _unsafeUrlPart(entry.key, parameterName: true) ||
+      entry.value.any((value) => _unsafeUrlPart(value, nestedValue: true)),
 );
+
+final _embeddedIPv4 = RegExp(
+  r'(?:^|[.-])(?=([0-9]{1,3}(?:[.-][0-9]{1,3}){3})(?:[.-]|$))',
+);
+
+bool _embedsPrivateIPv4(String host) {
+  // These wildcard DNS domains intentionally encode IPv4 addresses. Do not
+  // generalize to arbitrary dotted labels: many are ordinary hostnames.
+  for (final suffix in const ['.sslip.io', '.nip.io']) {
+    if (!host.endsWith(suffix)) continue;
+    final prefix = host.substring(0, host.length - suffix.length);
+    for (final match in _embeddedIPv4.allMatches(prefix)) {
+      final literal = match.group(1)!.replaceAll('-', '.');
+      if (literal.split('.').every((field) => int.parse(field) <= 255) &&
+          !_publicHost(literal)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 bool _publicHost(String host) {
   if (host.isEmpty ||
       host == 'localhost' ||
       host.endsWith('.localhost') ||
       host.endsWith('.local') ||
-      host.endsWith('.internal')) {
+      host.endsWith('.internal') ||
+      host.endsWith('.lan') ||
+      host.endsWith('.home.arpa')) {
     return false;
   }
   if (host.contains(':')) {
@@ -102,11 +166,15 @@ bool _publicHost(String host) {
             ipv6[11] == 255) &&
         (ipv6[0] & 0xfe) != 0xfc &&
         !(ipv6[0] == 0xfe && (ipv6[1] & 0xc0) == 0x80) &&
+        !(ipv6[0] == 0xfe && (ipv6[1] & 0xc0) == 0xc0) &&
         ipv6[0] != 0xff;
   }
   if (RegExp(r'^[0-9.]+$').hasMatch(host)) {
     final fields = host.split('.');
-    if (fields.length != 4) return false;
+    if (fields.length != 4 ||
+        fields.any((part) => part.length > 1 && part.startsWith('0'))) {
+      return false;
+    }
     final parts = fields.map(int.tryParse).toList();
     if (parts.any((part) => part == null || part > 255)) return false;
     final a = parts[0]!;
@@ -121,7 +189,8 @@ bool _publicHost(String host) {
         (a == 192 && b == 168));
   }
   return host.contains('.') &&
-      !RegExp(r'^0x[a-fA-F0-9]+(?:\.|$)').hasMatch(host);
+      !_embedsPrivateIPv4(host) &&
+      !RegExp(r'(?:^|\.)0x[a-fA-F0-9]+(?:\.|$)').hasMatch(host);
 }
 
 final class _PortableLink {
@@ -161,17 +230,32 @@ _PortableLink? _portableLink(Object? value) {
         !_safeParameters(uri.queryParametersAll)) {
       return null;
     }
-    if (uri.hasFragment &&
-        uri.fragment.contains('=') &&
-        !_safeParameters(Uri(query: uri.fragment).queryParametersAll)) {
-      return null;
+    if (uri.hasFragment) {
+      final decoded = Uri.decodeComponent(
+        value.substring(value.indexOf('#') + 1),
+      );
+      if (_unsafeUrlPart(decoded) ||
+          (decoded.contains('=') &&
+              decoded
+                  .split('&')
+                  .any(
+                    (part) => !_safeParameters(
+                      Uri.splitQueryString(part)
+                          .map((key, value) => MapEntry(key, [value])),
+                    ),
+                  ))) {
+        return null;
+      }
     }
     final segments = uri.pathSegments;
     for (var i = 0; i < segments.length; i++) {
       final segment = segments[i];
-      if ((i + 1 < segments.length && _secretKey(segment)) ||
-          RegExp(r'^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$')
-              .hasMatch(segment)) {
+      final bareName = segment.split(';').first;
+      final candidateToken = bareName.replaceFirst(_mediaExtension, '');
+      if ((i + 1 < segments.length &&
+              _unsafeUrlPart(bareName, parameterName: true)) ||
+          _unsafeUrlPart(segment) ||
+          _unsafeUrlPart(candidateToken)) {
         return null;
       }
     }
@@ -228,17 +312,16 @@ _PortableLink? _directLink(
   final link = _portableLink(record.source);
   if (link == null) return null;
   if (directMediaIsDurable ||
-      (record.page == null &&
-          !link.uri.hasQuery &&
-          !link.uri.hasFragment &&
-          _mediaExtension.hasMatch(link.uri.path))) {
+      record.mediaVerified ||
+      (_mediaExtension.hasMatch(link.uri.path) && link.uri != record.page)) {
     return link;
   }
   return null;
 }
 
-/// Returns a stable direct media identity suitable for matching a canonical
-/// remote record. A page URL is intentionally never an asset identity.
+/// Returns the exact portable media locator for canonical matching. It is a
+/// playback candidate, not a guarantee of longevity. A page URL alone is not
+/// an asset identity.
 String? favoriteSyncDirectIdentity(
   VideoRecord record, {
   bool directMediaIsDurable = false,
@@ -458,7 +541,13 @@ final class RemoteFavorite {
   VideoRecord? toVideoRecord() {
     final source = playbackSources.firstOrNull;
     if (source == null) return null;
-    return VideoRecord(source.url, title, page: page, details: details);
+    return VideoRecord(
+      source.url,
+      title,
+      page: sourcePage,
+      details: details,
+      mediaVerified: !source.isPage,
+    );
   }
 
   static RemoteFavorite? tryParse(Object? value) {

@@ -91,7 +91,7 @@ A video record MAY include `playback_sources`, an optional array of typed, decla
 
 | `kind` | Required field | Client behavior |
 | --- | --- | --- |
-| `direct_media` | `url`: a durable, shareable absolute HTTP(S) media URL | Open in P4Player. If unavailable, offer a recognized fallback without overwriting the saved sources. |
+| `direct_media` | `url`: a shareable absolute HTTP(S) media candidate without embedded credentials | Try in P4Player on a user-initiated open. If unavailable, open the saved webpage when available without overwriting either source. |
 | `web_page` | `url`: a shareable absolute HTTP(S) watch-page URL | Open the page in the embedded browser on user action. Preserve the website player unless existing discovery and handoff rules find the intended video. If identification is ambiguous, let the user choose; never pick another video just because it is on the same page. |
 
 ~~~json

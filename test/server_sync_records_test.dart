@@ -98,6 +98,17 @@ void main() {
       'http://127.0.0.1/movie.mp4',
       'http://[::1]/movie.mp4',
       'http://192.168.1.5/movie.mp4',
+      'http://0177.0.0.1/video.mp4',
+      'http://127.0.0.0x1/video.mp4',
+      'http://[fec0::1]/video.mp4',
+      'http://watch.home.arpa/video.mp4',
+      'https://cdn.example.test/video.mp4?%2574oken=do-not-send',
+      'https://cdn.example.test/video.mp4#?%2574oken=do-not-send',
+      'https://cdn.example.test/video.mp4?query=foo%26cookie%3Dprivate',
+      'https://cdn.example.test/video.mp4?wsSecret=do-not-send',
+      'https://cdn.example.test/video.mp4?outer=https%3A%2F%2Flocalhost%2Fvideo',
+      'https://cdn.example.test/download;session=do-not-send/video.mp4',
+      'https://cdn.example.test/video.mp4#%74oken%3Ddo-not-send',
     ]) {
       final record = VideoRecord(url, 'local title');
       expect(draft(record, direct: true), isEmpty, reason: url);
@@ -108,6 +119,36 @@ void main() {
       );
     }
   });
+
+  test(
+    'wildcard DNS private literals do not make a remote video shareable',
+    () {
+      for (final host in [
+        '127.0.0.1.sslip.io',
+        '127-0-0-1.nip.io',
+        'app.10-15-20-25.test.nip.io.',
+        'app-192-168-1-2.sslip.io',
+        '123.169.254.4.16.sslip.io',
+      ]) {
+        expect(
+          draft(VideoRecord('https://$host/video.mp4', 'Video')),
+          isEmpty,
+          reason: host,
+        );
+      }
+      for (final host in [
+        '127-0-0-1.cdn.example.test',
+        '2026.1.2.3.cdn.example.test',
+        '8-8-8-8.sslip.io',
+        '1.1.1.1.nip.io',
+        'catalog.nip.io.example.test',
+        '999.0.0.1.sslip.io',
+      ]) {
+        final url = 'https://$host/video.mp4';
+        expect(favoriteSyncDirectIdentity(VideoRecord(url, 'Video')), url);
+      }
+    },
+  );
 
   test('a provenance page never opts a local-file favorite into sync', () {
     final file = VideoRecord(
@@ -152,29 +193,61 @@ void main() {
       'Record',
       page: Uri.parse(watchPage),
     );
-    expect(favoriteSyncDirectIdentity(explicit), isNull);
     expect(
-      favoriteSyncDirectIdentity(explicit, directMediaIsDurable: true),
+      favoriteSyncDirectIdentity(explicit),
       'https://cdn.example.test/a/%2FClip.mp4?q=A%2fb',
     );
-    final ordinary = VideoRecord(
-      'https://cdn.example.test/movie.webm',
-      'Movie',
-    );
-    expect(favoriteSyncDirectIdentity(ordinary), ordinary.source);
-    final manifest = VideoRecord(
-      'https://cdn.example.test/current.m3u8',
-      'Live',
-    );
-    expect(favoriteSyncDirectIdentity(manifest), isNull);
+    for (final name in ['movie.webm', 'current.m3u8', 'current.mpd']) {
+      final record = VideoRecord(
+        'https://cdn.example.test/$name?quality=hd&lang=zh',
+        'Fixture',
+      );
+      expect(favoriteSyncDirectIdentity(record), record.source);
+    }
+    final endpoint = 'https://cdn.example.test/play?id=123&track=5';
     expect(
-      favoriteSyncDirectIdentity(manifest, directMediaIsDurable: true),
-      manifest.source,
+      favoriteSyncDirectIdentity(VideoRecord(endpoint, 'Unknown')),
+      isNull,
+    );
+    final recognized = VideoRecord(
+      endpoint,
+      'Recognized extensionless video',
+      mediaVerified: true,
+    );
+    expect(favoriteSyncDirectIdentity(recognized), endpoint);
+    expect(
+      (payload(draft(recognized)[1])['source']! as WireObject)['url'],
+      endpoint,
     );
 
-    final four = draft(explicit, direct: true);
+    final four = draft(explicit);
     expect((payload(four[1])['source']! as WireObject)['kind'], 'direct_media');
     expect((payload(four[2])['source']! as WireObject)['kind'], 'web_page');
+  });
+
+  test('opaque query, path and duplicate fragment values are not uploaded', () {
+    final token = 'AaBb0123456789CcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXx';
+    for (final url in [
+      'https://cdn.example.test/clip.mp4?ref=$token',
+      'https://cdn.example.test/$token.mp4?quality=hd',
+      'https://cdn.example.test/clip.mp4#ref=$token&ref=ordinary',
+      'https://cdn.example.test/clip.mp4#access_token=secret',
+    ]) {
+      final record = VideoRecord(
+        url,
+        'Fixture',
+        mediaVerified: true,
+        page: Uri.parse(watchPage),
+      );
+      expect(favoriteSyncDirectIdentity(record), isNull, reason: url);
+      expect(
+        draft(record)
+            .where((op) => op['kind'] == 'playback_source.set')
+            .map((op) => (payload(op)['source']! as WireObject)['url']),
+        [watchPage],
+        reason: url,
+      );
+    }
   });
 
   test(
