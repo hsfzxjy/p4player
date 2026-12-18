@@ -452,6 +452,8 @@ final class RemoteFavorite {
 
   String? get openKind => playbackSources.firstOrNull?.kind;
   Uri? get openUri => playbackSources.firstOrNull?.uri;
+  Uri? get sourcePage =>
+      page ?? playbackSources.where((source) => source.isPage).firstOrNull?.uri;
 
   VideoRecord? toVideoRecord() {
     final source = playbackSources.firstOrNull;

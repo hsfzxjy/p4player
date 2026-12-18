@@ -11,12 +11,17 @@ import 'sync_records.dart';
 const serverVideoScheme = 'p4p';
 const serverVideoHost = 'server-video';
 
-VideoRecord serverCard(String id, String title, {VideoDetails? details}) =>
-    VideoRecord(
-      'p4p://server-video/$id',
-      title,
-      details: details ?? const VideoDetails(),
-    );
+VideoRecord serverCard(
+  String id,
+  String title, {
+  VideoDetails? details,
+  Uri? page,
+}) => VideoRecord(
+  'p4p://server-video/$id',
+  title,
+  page: page,
+  details: details ?? const VideoDetails(),
+);
 
 String? serverVideoId(String source) {
   final uri = Uri.tryParse(source);
@@ -103,7 +108,12 @@ class FavoriteSync {
         continue;
       }
       display.add(
-        serverCard(record.videoId, record.title, details: record.details),
+        serverCard(
+          record.videoId,
+          record.title,
+          details: record.details,
+          page: record.sourcePage,
+        ),
       );
     }
     return display;
