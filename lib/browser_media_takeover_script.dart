@@ -253,6 +253,13 @@ const browserMediaTakeoverScript = r'''
     return true;
   };
 
+  const lockedVideoDetails = (lock, fallback) => {
+    // A discovery anchor can be a player wrapper rather than its iframe.
+    // Read the single frame that actually acknowledged the lock.
+    const frame = lock.frames.size === 1 ? lock.frames.keys().next().value : null;
+    return mergeVideoDetails(safeVideoDetails(frame ?? fallback), lock.childDetails);
+  };
+
   window.__p4playerMount = async (id, token, framePath = null, source = null) => {
     const element = framePath?.length ? anchors.get(id) : recoverVideo(id, source);
     const manual = Array.isArray(framePath);
@@ -263,14 +270,10 @@ const browserMediaTakeoverScript = r'''
       releaseMedia(token, true);
       return null;
     }
+    const details = lockedVideoDetails(mediaLock, element);
     mounted = {id, token};
     mountSurface(mounted, element, surface);
     mounted.bounds = layout();
-    const outer = safeVideoDetails(element);
-    const child = mediaLock.childDetails;
-    const details = child ? {...child, title: child.title || outer?.title,
-      thumbnail: child.thumbnail || outer?.thumbnail,
-      context: [...(Array.isArray(child.context) ? child.context : []), ...(outer?.context || [])].slice(0, 24)} : outer;
     return {...mounted.bounds, position: mediaLock.position, details};
   };
 
@@ -287,7 +290,7 @@ const browserMediaTakeoverScript = r'''
         if (lock.root?.isConnected && domMedia(lock.root).map(suppress).every(Boolean) &&
             !lock.lost) {
           post(event.source, 'locked', token, {ok: true, position: lock.position,
-            details: lock.childDetails || safeVideoDetails(lock.target)});
+            details: lockedVideoDetails(lock, lock.target)});
           return true;
         }
         releaseMedia(token);
@@ -303,7 +306,7 @@ const browserMediaTakeoverScript = r'''
         if (!ok) releaseMedia(token, true);
         else if (target?.matches('video')) mediaLock.target = target;
         post(event.source, 'locked', token, {ok, position: ok ? mediaLock.position : 0,
-          details: ok ? mediaLock.childDetails || safeVideoDetails(target ?? domMedia(root).find(x => x.matches('video'))) : null});
+          details: ok ? lockedVideoDetails(mediaLock, target ?? domMedia(root).find(x => x.matches('video'))) : null});
       });
       return true;
     }

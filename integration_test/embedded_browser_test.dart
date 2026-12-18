@@ -115,6 +115,125 @@ void main() {
     expect(tester.getRect(webView), viewport);
   });
 
+  testWidgets('titles use media identity and scope, not player vocabulary', (
+    tester,
+  ) async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final root = 'http://127.0.0.1:${server.port}';
+    final fixtures = <String, (String, Map<String, String?>)>{
+      '/collection': (
+        '''
+          <title>Archive | Studio</title><main><h1>Archive</h1>
+          <section><h2>雾</h2><video src="/mist.mp4" aria-label="動画" preload="none"></video></section>
+          <section><figure><video src="/lenses.mp4" aria-label="Player" preload="none"></video>
+          <figcaption>如何制作一个播放器</figcaption></figure></section>
+          <section><button id="control">Bekijk de video</button>
+          <video src="/unknown.mp4" aria-labelledby="control" preload="none"></video></section>
+          <aside><h1>Obchod s reklamou</h1></aside></main>
+        ''',
+        {'/mist.mp4': '雾', '/lenses.mp4': '如何制作一个播放器', '/unknown.mp4': null},
+      ),
+      '/structured': (
+        '''
+          <title>Portal</title><main><h1>From the archive</h1>
+          <script type="application/ld+json">
+            {"@type":"VideoObject","name":"Different episode"}
+          </script>
+          <script type="application/ld+json">
+            {"@graph":[{"@type":"Article","video":[{"@type":"VideoObject",
+              "contentUrl":"/episode.mp4","name":"Épisode 4 : Le vent"}]}]}
+          </script>
+          <video src="/episode.mp4" aria-label="Player" preload="none"></video></main>
+        ''',
+        {'/episode.mp4': 'Épisode 4 : Le vent'},
+      ),
+      '/publisher': (
+        '''
+          <title>Watch | Studio</title>
+          <meta property="og:title" content="石桥 · 第 3 集 | Studio">
+          <meta property="og:site_name" content="Studio">
+          <video src="/bridge.mp4" aria-label="Ver" preload="none"></video>
+        ''',
+        {'/bridge.mp4': '石桥 · 第 3 集'},
+      ),
+      '/controls': (
+        '''
+          <title>Visualizador</title>
+          <video src="/bare.mp4" aria-label="Visualizador" preload="none"></video>
+        ''',
+        {'/bare.mp4': null},
+      ),
+    };
+    server.listen((request) async {
+      final fixture = fixtures[request.uri.path];
+      final response = request.response;
+      if (fixture == null) {
+        response.statusCode = HttpStatus.notFound;
+      } else {
+        response.headers.contentType = ContentType.html;
+        response.write('<!doctype html><meta charset="utf-8">${fixture.$1}');
+      }
+      await response.close();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final key = GlobalKey<EmbeddedBrowserState>();
+    await tester.pumpWidget(
+      FluentApp(
+        home: EmbeddedBrowser(
+          key: key,
+          history: BrowserHistory(preferences),
+          memory: BrowserPageMemory(Uri.parse('$root/collection')),
+          visible: true,
+          onChanged: () {},
+          onRestoreHistory: (_) {},
+          onPrepare: (_) async => false,
+          onPlay: (_, _, _) async {},
+          onStop: () async {},
+          inlinePlayer: const SizedBox.shrink(),
+        ),
+      ),
+    );
+    for (final (index, entry) in fixtures.entries.indexed) {
+      final expected = entry.value.$2;
+      if (index > 0) {
+        await key.currentState!.navigate(Uri.parse('$root${entry.key}'));
+      }
+      await waitFor(
+        tester,
+        () =>
+            key.currentState?.progress == 100 &&
+            (key.currentState?.discovered.values
+                    .map((v) => v.uri.path)
+                    .toSet()
+                    .containsAll(expected.keys) ??
+                false),
+        'video discovery for ${entry.key}',
+      );
+      final browser = key.currentState!;
+      final result = await browser.controller!.callAsyncJavaScript(
+        functionBody: 'return window.__p4playerReadVideoDetails(ids);',
+        arguments: {
+          'ids': expected.keys
+              .map(
+                (path) => browser.discovered[Uri.parse('$root$path')]!.anchor!,
+              )
+              .toList(),
+        },
+      );
+      expect(result?.error, isNull);
+      final details = result?.value as List;
+      expect(details.every((value) => value is Map), isTrue);
+      expect(
+        details.map((item) => VideoDetails.decode(item, fromPage: true).title),
+        orderedEquals(expected.values),
+        reason: entry.key,
+      );
+    }
+  });
+
   testWidgets(
     'embedded WebView sees dynamic videos and navigates its own history',
     (tester) async {
@@ -124,7 +243,8 @@ void main() {
       final root = 'http://127.0.0.1:${server.port}';
       final childPage = const HtmlEscape(HtmlEscapeMode.attribute)
           .convert(r"""<!doctype html>
-          <video src="/child.mp4" preload="none" style="width:300px;height:150px"></video>
+          <title>Reproductor</title>
+          <video src="/child.mp4" title="Lecteur" aria-label="Reproduire" preload="none" style="width:300px;height:150px"></video>
           <script>
             addEventListener('message', (event) => {
               if (event.data === 'fixture-ping') {
@@ -296,10 +416,11 @@ void main() {
           </script>''');
         } else if (path == '/framed') {
           response.write('''<!doctype html><title>Framed fixture</title>
+            <main><h1>Les ponts de pierre du Jura</h1>
             <div style="width:364px;height:204px">
               <iframe srcdoc="$childPage" style="width:360px;height:200px"></iframe>
               <script type="application/json">{"source":"$root/child.mp4"}</script>
-            </div>
+            </div></main>
             <script>
               addEventListener('message', (event) => {
                 if (event.source === document.querySelector('iframe').contentWindow &&
@@ -624,6 +745,7 @@ void main() {
         'iframe pause confirmation',
       );
       expect(selected!.uri.path, '/child.mp4');
+      expect(selectedDetails?.title, 'Les ponts de pierre du Jura');
       await state.controller!.evaluateJavascript(
         source: "document.querySelector('iframe').contentWindow.postMessage('simulate-site-volume', '*')",
       );

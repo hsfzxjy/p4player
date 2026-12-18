@@ -184,16 +184,34 @@ configurations that report video dimensions but display a black surface.
 
 ### Metadata captured for favorites
 
-When the browser has identified the video, P4Player reads bounded text near
-that video and its enclosing article. It prefers a matching schema.org
-`VideoObject`, accessible video labels, figure captions, and nearby headings.
-It keeps relevant paragraphs and publisher descriptions separately, excluding
-navigation, comments, related links, and marked advertising by heuristic.
-An identified child frame can supply its own video metadata; otherwise the
-outer page provides context. Decoder dimensions and duration take precedence.
+When the browser has identified the video, P4Player ranks title candidates
+by their relationship to that video, not by their language or site. A
+schema.org VideoObject matched to the actual media or embed URL ranks
+highest. A dedicated figure caption or scoped heading outranks broad
+page metadata and player-control labels. Independent source types that
+agree provide extra evidence; repeated aliases of the same type do not.
+Page-wide metadata is only considered in an unambiguous single-media
+scope, and a publisher suffix is trimmed only if it matches an explicit
+site-name declaration. Short titles are allowed. An accessibility-only
+label or a bare tab title is not enough on its own.
+
+Outer-page and child-frame metadata are compared with the same ranking
+during handoff, so an embed's control label does not erase a useful
+article title. Without a sufficiently supported title the inline player
+shows "Untitled video". These rules are heuristic: a page with no usable
+title evidence will stay untitled, and titles of poorly marked-up content
+may still be ambiguous. Context is collected separately from relevant
+paragraphs, captions and publisher descriptions, excluding navigation,
+related links and marked advertising when identifiable.
+Decoder dimensions and duration take precedence.
 Starring saves a small local playback frame, or caches an available publisher
 poster when frame capture is unavailable. Search uses the
 stored title and context; it does not send them to a service.
+
+The local WebView regression covers a named outer article around a generic
+iframe player, separate titles and a missing title on one multi-video page,
+an exact media URL match in a later JSON-LD script, and a declared site
+suffix. It uses no third-party pages or media downloads.
 
 ### Source map
 

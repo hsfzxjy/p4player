@@ -422,7 +422,7 @@ class PagePlaybackState extends State<PagePlayback> {
     _wantsPlay = true;
     setState(() {
       _details = details;
-      _title = details.title ?? video.label;
+      _title = details.title ?? 'Untitled video';
     });
     final old = widget.bookmark;
     final start = old.source == _source && old.page == _sourcePage
