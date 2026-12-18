@@ -37,11 +37,18 @@ a certificate issued to a different name.
   characters are valid search terms.
 - **Settings → Server connection → Sync favorites** is explicit. Connecting
   or searching alone does not upload existing favorites. Sync sends eligible
-  catalog metadata and reads back the server changes. Favorites from a local
-  file, temporary media URLs, and thumbnails are not uploaded. For a web video
-  with only a temporary stream link, a shareable source page is preferred;
-  opening it returns to the webpage rather than handing a stale URL to the
-  media engine.
+  catalog metadata and reads back the server changes. Local videos and
+  thumbnails are not uploaded. An ordinary MP4, HLS, or DASH address, or an
+  extensionless address already verified by playback, can sync alongside the
+  source page. The client rejects known credential markers, suspicious opaque
+  tokens and local/private locators without stripping query parameters. This
+  is a portability heuristic, not a lifetime guarantee or a check of the
+  host's DNS answers and redirects.
+- Opening a synced favorite tries a portable direct link on this device,
+  without replaying browser request headers or credentials. It opens the
+  source webpage if the direct link fails before playback or is absent.
+  Reopening that video's webpage doesn't lose its saved status when there
+  is enough evidence to recognize the same video again.
 - Losing the writer does not turn a replica into a writer. If the device has
   an eligible unexpired signed search grant, it can read from a verified
   replica. Results are marked read-only and can lag. Writes stay queued until

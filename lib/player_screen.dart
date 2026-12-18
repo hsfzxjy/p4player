@@ -16,6 +16,7 @@ import 'browser_video_bridge.dart' show browserMediaReferer;
 import 'controls.dart';
 import 'favorites.dart';
 import 'playback_view.dart';
+import 'server_connection/server_connection.dart';
 import 'web_video_resolver.dart';
 import 'video_details.dart';
 import 'video_thumbnail.dart';
@@ -48,6 +49,10 @@ class PagePlayback extends StatefulWidget {
     this.autoplay = true,
     this.host,
     this.onRefreshWebPage,
+    this.serverConnection,
+    this.openedFavoriteId,
+    this.isOnlyWebVideo,
+    this.onFavoriteSourceFailed,
   });
 
   final AppSettings appSettings;
@@ -60,6 +65,10 @@ class PagePlayback extends StatefulWidget {
   final bool autoplay;
   final PlaybackHost? host;
   final VoidCallback? onRefreshWebPage;
+  final ServerConnection? serverConnection;
+  final String? openedFavoriteId;
+  final bool Function(WebVideo)? isOnlyWebVideo;
+  final VoidCallback? onFavoriteSourceFailed;
 
   @override
   State<PagePlayback> createState() => PagePlaybackState();
@@ -74,7 +83,7 @@ class PagePlaybackState extends State<PagePlayback> {
   StreamSubscription<String>? _errors;
   StreamSubscription<Duration>? _inlinePosition;
   StreamSubscription<VideoParams>? _videoParams;
-  Completer<bool>? _preparing, _cancelProbe;
+  Completer<bool>? _preparing, _cancelProbe, _favoriteProbe;
   String? _source, _error;
   bool _probeMuted = false;
   Uri? _sourcePage;
@@ -84,6 +93,7 @@ class PagePlaybackState extends State<PagePlayback> {
   bool _fullscreenLocked = false, _changingFullscreenLock = false;
   var _playingOperation = 0;
   WebVideo? _inlineMedia;
+  bool _onlyWebVideo = false;
   BrowserPlaybackCheckpoint? _recovery;
   Timer? _retryTimer;
   int _retryCount = 0;
@@ -105,13 +115,18 @@ class PagePlaybackState extends State<PagePlayback> {
         if (!mounted) return;
         final old = widget.bookmark;
         final restore = old.source == _mediaSource(media);
-        unawaited(
-          _open(
-            media,
-            play: widget.active && widget.autoplay && !restore,
-            start: restore ? old.position : Duration.zero,
-          ),
-        );
+        final autoplay = widget.active && widget.autoplay && !restore;
+        if (widget.openedFavoriteId != null && autoplay) {
+          unawaited(_openFavoriteSource(media));
+        } else {
+          unawaited(
+            _open(
+              media,
+              play: autoplay,
+              start: restore ? old.position : Duration.zero,
+            ),
+          );
+        }
       });
     }
   }
@@ -133,6 +148,26 @@ class PagePlaybackState extends State<PagePlayback> {
         }
       });
     }
+  }
+
+  Future<void> _openFavoriteSource(WebVideo media) async {
+    final failure = _favoriteProbe = Completer<bool>();
+    final ok = await Future.any([
+      _open(media, play: true, favoriteProbe: failure),
+      failure.future,
+    ]).timeout(const Duration(seconds: 18), onTimeout: () => false);
+    if (!mounted || !identical(_favoriteProbe, failure)) return;
+    _favoriteProbe = null;
+    if (ok) return;
+
+    // A failed direct candidate must not keep decoding behind its webpage.
+    _playingOperation++;
+    setState(() {
+      _opening = false;
+      _error = 'The saved playback link is unavailable.';
+    });
+    unawaited(_release().catchError((Object _) {}));
+    widget.onFavoriteSourceFailed?.call();
   }
 
   Future<void> _pause() async {
@@ -200,6 +235,11 @@ class PagePlaybackState extends State<PagePlayback> {
     WidgetsBinding.instance.ensureVisualUpdate();
     _errors = player.stream.error.listen((_) {
       if (mounted && _player == player && _source != null) {
+        final direct = _favoriteProbe;
+        if (direct != null && !direct.isCompleted) {
+          direct.complete(false);
+          return;
+        }
         final pending = _preparing;
         if (pending != null && !pending.isCompleted) pending.complete(false);
         if (pending == null && !_probeMuted && _inlineMedia != null) {
@@ -241,6 +281,8 @@ class PagePlaybackState extends State<PagePlayback> {
     if (pending != null && !pending.isCompleted) pending.complete(false);
     final cancel = _cancelProbe;
     if (cancel != null && !cancel.isCompleted) cancel.complete(false);
+    final direct = _favoriteProbe;
+    if (direct != null && !direct.isCompleted) direct.complete(false);
     unawaited(_release());
     if (_orientation.active) unawaited(_orientation.restore());
     _focus.dispose();
@@ -256,6 +298,7 @@ class PagePlaybackState extends State<PagePlayback> {
     required bool play,
     Duration start = Duration.zero,
     bool handoff = false,
+    Completer<bool>? favoriteProbe,
   }) async {
     if (!mounted || _opening) return false;
     final value = _mediaSource(media);
@@ -296,10 +339,9 @@ class PagePlaybackState extends State<PagePlayback> {
         await player.setRate(value);
       }
       if (!current()) return false;
-      final referer = browserMediaReferer(
-        media.document ?? media.page,
-        media.uri,
-      );
+      final referer = !handoff && widget.openedFavoriteId != null
+          ? null
+          : browserMediaReferer(media.document ?? media.page, media.uri);
       final userAgent = handoff ? media.userAgent : null;
       if (userAgent != null && player.platform is NativePlayer) {
         await (player.platform as NativePlayer).setProperty(
@@ -362,6 +404,10 @@ class PagePlaybackState extends State<PagePlayback> {
         if (!current()) return false;
         await player.pause();
       }
+      if (favoriteProbe != null &&
+          !await waitForBrowserVideo(_video!, favoriteProbe)) {
+        return false;
+      }
       return current() && _error == null;
     } catch (_) {
       if (current()) setState(() => _error = 'Unable to open this video.');
@@ -421,6 +467,7 @@ class PagePlaybackState extends State<PagePlayback> {
       throw StateError('The prepared browser player is no longer active.');
     }
     _inlineMedia = video;
+    _onlyWebVideo = widget.isOnlyWebVideo?.call(video) ?? false;
     _wantsPlay = true;
     setState(() {
       _details = details;
@@ -436,7 +483,7 @@ class PagePlaybackState extends State<PagePlayback> {
     if (mounted && operation == _playingOperation && widget.active) {
       await player.setVolume(widget.bookmark.volume ?? 100);
       if (!mounted || operation != _playingOperation || !widget.active) return;
-      _probeMuted = false;
+      setState(() => _probeMuted = false);
       await player.play();
       if (mounted && operation == _playingOperation && widget.active) {
         _focus.requestFocus();
@@ -551,11 +598,30 @@ class PagePlaybackState extends State<PagePlayback> {
     }
   }
 
+  String? _remoteFavoriteId(String source, Player player) {
+    // A muted takeover probe has not established which video the user is watching.
+    if (_probeMuted) return null;
+    return widget.serverConnection?.favoriteIdForPlayback(
+      source: source,
+      page: _sourcePage,
+      title: _title,
+      duration: player.state.duration > Duration.zero
+          ? player.state.duration
+          : _details.duration,
+      openedFavoriteId: widget.openedFavoriteId,
+      isOnlyWebVideo: _onlyWebVideo,
+    );
+  }
+
   Future<void> _toggleFavorite() async {
     final source = _source;
     final player = _player;
     final store = widget.favorites;
     if (source == null || player == null) return;
+    if (_remoteFavoriteId(source, player) case final id?) {
+      await widget.serverConnection!.removePlaybackFavorite(id, source);
+      return;
+    }
     if (store.contains(source)) {
       setState(() => store.remove(source));
       return;
@@ -576,6 +642,7 @@ class PagePlaybackState extends State<PagePlayback> {
       _title,
       page: _sourcePage,
       details: details,
+      mediaVerified: (state.videoParams.w ?? state.videoParams.dw ?? 0) > 0,
     );
     setState(() => store.add(record));
     final bytes = await captureVideoThumbnail(
@@ -738,6 +805,7 @@ class PagePlaybackState extends State<PagePlayback> {
     _retryTimer?.cancel();
     _retryTimer = null;
     _inlineMedia = null;
+    _onlyWebVideo = false;
     _recovery = null;
     _retryCount = 0;
     _recoveredAt = null;
@@ -752,6 +820,7 @@ class PagePlaybackState extends State<PagePlayback> {
     if (player == null || video == null) {
       return Center(child: Text(_error ?? 'Opening video…'));
     }
+    final source = _source;
     return PlaybackView(
       key: ObjectKey(player),
       active: widget.active,
@@ -768,7 +837,9 @@ class PagePlaybackState extends State<PagePlayback> {
       locked: _fullscreenLocked,
       onToggleLock: Platform.isAndroid && _full ? _toggleFullscreenLock : null,
       error: _error,
-      favorite: widget.favorites.contains(_source),
+      favorite:
+          widget.favorites.contains(source) ||
+          (source != null && _remoteFavoriteId(source, player) != null),
       onFullscreen: toggleFullscreen,
       onPlaybackIntent: _inlineMedia == null
           ? null
@@ -779,7 +850,10 @@ class PagePlaybackState extends State<PagePlayback> {
 
   @override
   Widget build(BuildContext context) {
-    final content = _playbackContent();
+    final content = ListenableBuilder(
+      listenable: widget.serverConnection ?? widget.favorites,
+      builder: (context, child) => _playbackContent(),
+    );
     final host = widget.host;
     if (host == null) return content;
     final recovering = _recovery != null;

@@ -60,6 +60,29 @@ command instead. The test renders the same QR widget inside the app and
 verifies native Android QR decoding and the confirmation/enrollment flow,
 not live camera input.
 
+## Synced favorite playback
+
+```powershell
+flutter test integration_test/favorite_direct_fallback_test.dart -d windows
+flutter test integration_test/favorite_direct_fallback_test.dart -d emulator-5580
+flutter test integration_test/favorite_playback_marker_test.dart -d windows --dart-define=P4PLAYER_NATIVE_FAVORITE_MARKER_TEST=true
+```
+
+The fallback test uses a local HTTP 410 response and checks that no Cookie,
+Authorization, or Referer is replayed on the direct attempt. The marker test
+requires `ffmpeg.exe` on PATH; it generates a clip and stages a page-only
+favorite in a disposable sync cache, then passes a newly resolved media URL
+through the native handoff and checks the saved marker. Neither test contacts
+a deployed server or uses a private site.
+
+For the marker test on Android, pass a short synthetic H.264 clip as
+`P4PLAYER_NATIVE_FAVORITE_FIXTURE_B64` in a private Dart defines file,
+along with `P4PLAYER_NATIVE_FAVORITE_MARKER_TEST=true`. On a software
+rendering emulator, also set `P4PLAYER_EMULATOR_VIDEO=true`. Keep the clip
+small enough for the Windows Gradle command line; use a solid-color,
+six-second clip at 2 fps with encoder SEI removed. Do not commit the fixture
+bytes or the defines file.
+
 ## Test an existing deployment
 
 Use only a deployment explicitly authorized for synthetic test writes. An operator must provide three fresh **test-only** invitations in a local private JSON file with keys `seed`, `windows`, and `android`. The helper uses the first invitation to create a new synthetic library and seeds it over verified HTTPS. The two clients each use a separate invite for the enrollment check and a one-time pairing code for the shared test library. Existing tenant data is not used.

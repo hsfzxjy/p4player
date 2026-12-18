@@ -94,6 +94,7 @@ class WorkspaceSession {
       if (memory == null || memory.address == page.address)
         'title': _title(page.title),
       if (page.referer case final referer?) 'referer': referer.toString(),
+      'favoriteId': ?page.favoriteId,
       if (memory != null)
         'web': {
           'index': memory.index,
@@ -161,6 +162,13 @@ PageEntry? _decodePage(PageRegistry registry, Object? raw) {
     address,
     title: _title(raw['title']),
     referer: _webAddress(raw['referer']),
+    favoriteId: switch (raw['favoriteId']) {
+      final String id
+          when RegExp(r'^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
+              .hasMatch(id) =>
+        id,
+      _ => null,
+    },
     browserMemory: memory,
     restored: true,
   );

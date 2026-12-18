@@ -65,6 +65,44 @@ void main() {
   });
 
   test(
+    'a failed favorite direct link is replaced without a Back trap',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final registry = PageRegistry([extra], standard);
+      final session = WorkspaceSession(preferences);
+      final nav = session.restore(registry);
+      final page = Uri.https('video.example.test', '/watch');
+      final direct = Uri.parse(
+        'p4p://video?source=https%3A%2F%2Fmedia.example.test%2Fclip.mp4',
+      );
+      const id = '4b13365b-7789-4c31-8dc6-e231853020ae';
+      nav.open(favoritesAddress);
+      nav.open(direct, title: 'Saved clip', referer: page, favoriteId: id);
+      final failed = nav.active.page;
+      expect(
+        nav.replaceCurrent(failed, page, title: 'Saved clip')?.favoriteId,
+        id,
+      );
+      expect(nav.replaceCurrent(failed, page), isNull);
+      expect(nav.active.entries.map((entry) => entry.address), [
+        homeAddress,
+        favoritesAddress,
+        page,
+      ]);
+      await session.flush();
+      nav.dispose();
+
+      final restored = WorkspaceSession(preferences).restore(registry);
+      expect(restored.active.page.favoriteId, id);
+      expect(restored.active.page.address, page);
+      restored.step(-1);
+      expect(restored.active.page.address, favoritesAddress);
+      restored.dispose();
+    },
+  );
+
+  test(
     'session restores tab order and both independent history stacks',
     () async {
       SharedPreferences.setMockInitialValues({});

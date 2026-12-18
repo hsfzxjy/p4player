@@ -78,12 +78,14 @@ class PageEntry {
     this.address, {
     String? title,
     this.referer,
+    this.favoriteId,
     this.browserMemory,
     this.restored = false,
   }) : title = title ?? definition.title(address);
 
   final PageDefinition definition;
   final Uri? referer;
+  final String? favoriteId;
   Uri address;
   String title;
   final bool restored;
@@ -128,11 +130,17 @@ class WorkspaceNavigation extends ChangeNotifier {
   late WorkspaceTab active;
   List<WorkspaceTab> get tabs => UnmodifiableListView(_tabs);
 
-  PageEntry _entry(Uri address, {String? title, Uri? referer}) => PageEntry(
+  PageEntry _entry(
+    Uri address, {
+    String? title,
+    Uri? referer,
+    String? favoriteId,
+  }) => PageEntry(
     registry.resolve(address),
     address,
     title: title,
     referer: referer,
+    favoriteId: favoriteId,
   );
 
   void newTab([Uri? address]) {
@@ -161,15 +169,30 @@ class WorkspaceNavigation extends ChangeNotifier {
     notifyListeners();
   }
 
-  void open(Uri address, {String? title, Uri? referer}) {
-    if (active.page.address == address) return;
+  void open(Uri address, {String? title, Uri? referer, String? favoriteId}) {
+    if (active.page.address == address &&
+        active.page.favoriteId == favoriteId) {
+      return;
+    }
     final entries = active._entries;
     entries
       ..removeRange(active._index + 1, entries.length)
-      ..add(_entry(address, title: title, referer: referer));
+      ..add(
+        _entry(address, title: title, referer: referer, favoriteId: favoriteId),
+      );
     if (entries.length > 64) entries.removeAt(0);
     active._index = entries.length - 1;
     notifyListeners();
+  }
+
+  // Replace only the failed attempt, without adding a broken Back entry.
+  PageEntry? replaceCurrent(PageEntry expected, Uri address, {String? title}) {
+    final tab = _tabs.where((tab) => identical(tab.page, expected)).firstOrNull;
+    if (tab == null) return null;
+    final next = _entry(address, title: title, favoriteId: expected.favoriteId);
+    tab._entries[tab._index] = next;
+    notifyListeners();
+    return next;
   }
 
   void discardForward() {

@@ -145,6 +145,22 @@ class FavoriteSync {
   RemoteFavorite? cached(String id) =>
       RemoteFavorite.tryParse(_get(engine.records, id));
 
+  Iterable<RemoteFavorite> activePlaybackRecords() sync* {
+    final removed = _removals;
+    final rejected = engine.rejected;
+    for (final value in engine.records.values) {
+      final record = RemoteFavorite.tryParse(value);
+      final generation = record?.favoriteGeneration;
+      if (record == null || generation == null) continue;
+      final removal = removed[record.videoId];
+      if (removal?['generation'] == generation &&
+          !rejected.containsKey(removal?['op_id'])) {
+        continue;
+      }
+      yield record;
+    }
+  }
+
   Future<int> stageLocal(List<VideoRecord> local) async {
     final records = engine.records;
     final ledger = _ledger;
@@ -220,8 +236,11 @@ class FavoriteSync {
       final generation = previous['generation'] as String?;
       final record = _get(records, id);
       final canonical = record?['video_id'] as String? ?? id;
+      final removal = removed[canonical];
       if (generation != null &&
-          (record == null || record['favorite_generation'] == generation)) {
+          (record == null || record['favorite_generation'] == generation) &&
+          (removal?['generation'] != generation ||
+              engine.rejected.containsKey(removal?['op_id']))) {
         final operation = buildFavoriteRemoval(
           videoId: canonical,
           generation: generation,

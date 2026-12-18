@@ -63,6 +63,12 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       discovered.isNotEmpty && handoffToken == null && !dismissing;
 
   final discovered = <Uri, WebVideo>{};
+
+  bool isOnlyKnownVideo(WebVideo video) =>
+      video.anchor != null &&
+      discovered.isNotEmpty &&
+      discovered.values.every((candidate) => candidate.anchor == video.anchor);
+
   InAppWebViewController? controller;
   static Future<WebViewEnvironment>? windowsProfile;
   WebViewEnvironment? environment;

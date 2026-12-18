@@ -9,6 +9,7 @@ import 'connection_profile.dart';
 import 'connection_protocol.dart';
 import 'connection_session.dart';
 import 'connection_storage.dart';
+import 'favorite_playback_identity.dart';
 import 'favorite_sync.dart';
 import 'sync_engine.dart';
 import 'sync_records.dart';
@@ -37,6 +38,7 @@ class ServerConnection extends ChangeNotifier {
   final ConnectionSession session;
   late final Future<void> ready;
   FavoriteSync? _favorites;
+  FavoritePlaybackIndex? _playbackFavorites;
   bool loading = true, busy = false, _disposed = false;
   String? message;
   bool hasError = false;
@@ -56,6 +58,7 @@ class ServerConnection extends ChangeNotifier {
       _favorites?.serverIdForCard(video) ?? serverVideoId(video.source);
 
   void _changed() {
+    _playbackFavorites = null;
     if (!_disposed) notifyListeners();
   }
 
@@ -170,6 +173,38 @@ class ServerConnection extends ChangeNotifier {
         : 'Favorites synced.';
     hasError = sync.engine.rejected.isNotEmpty;
   });
+
+  String? favoriteIdForPlayback({
+    required String source,
+    required Uri? page,
+    required String title,
+    required Duration? duration,
+    String? openedFavoriteId,
+    bool isOnlyWebVideo = false,
+  }) {
+    final sync = _favorites;
+    if (sync == null) return null;
+    final index = _playbackFavorites ??= FavoritePlaybackIndex(
+      sync.activePlaybackRecords(),
+    );
+    return index.match(
+      source: source,
+      page: page,
+      title: title,
+      duration: duration,
+      openedFavoriteId: openedFavoriteId,
+      isOnlyWebVideo: isOnlyWebVideo,
+    );
+  }
+
+  Future<bool> removePlaybackFavorite(String id, String localSource) =>
+      _run(() async {
+        final sync = _favorites;
+        if (sync == null) return;
+        await sync.stageRemoteRemoval(id);
+        if (favorites.contains(localSource)) favorites.remove(localSource);
+        message = 'Removal queued. Sync favorites to send it.';
+      });
 
   void removeFavorite(String source) {
     final id = serverVideoId(source);

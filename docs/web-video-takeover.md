@@ -255,3 +255,19 @@ suffix. It uses no third-party pages or media downloads.
 - [`player_screen.dart`](../lib/player_screen.dart) and
   [`browser_playback_probe.dart`](../lib/browser_playback_probe.dart):
   native playback preparation, first-frame gate, and start/stop.
+
+## Reopening a synchronized favorite
+
+A synchronized favorite can contain a portable native candidate and its
+source page. The client tries the native candidate only after the user
+opens the favorite. A first-frame failure is bounded and replaces the
+failed entry with the source page rather than adding a broken Back step.
+No original browser request credentials are replayed during this attempt.
+A page-only favorite goes straight to the source page and uses the usual
+discovery and handoff flow. The saved marker uses the library video ID and
+playback evidence, not a rotating stream URL or the page URL alone.
+Unrelated videos on a multi-video page are not automatically marked saved.
+
+Coverage includes synthetic credential rejection cases, exact and
+scoped favorite matching, navigation replacement, and a native HTTP failure
+fixture that checks no authentication or referrer headers are replayed.

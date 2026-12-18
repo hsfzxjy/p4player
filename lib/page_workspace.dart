@@ -256,14 +256,15 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   }
 
   Future<void> _openRemote(String id, {RemoteFavorite? fallback}) async {
+    final previous = nav.active.page;
     RemoteFavorite? item;
     try {
       item = await connection.details(id) ?? fallback;
     } catch (_) {
       item = fallback;
     }
-    if (!mounted) return;
-    final page = item?.page;
+    if (!mounted || !identical(nav.active.page, previous)) return;
+    final page = item?.sourcePage;
     final source = item?.openUri ?? page;
     if (source == null) {
       await showDialog<void>(
@@ -286,7 +287,13 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     final address = item?.openKind == 'direct_media'
         ? _streamAddress(source)
         : source;
-    nav.open(address, title: item?.title, referer: page);
+    addressFocus.unfocus();
+    nav.open(
+      address,
+      title: item?.title,
+      referer: page,
+      favoriteId: item?.videoId,
+    );
   }
 
   EmbeddedBrowserState? _browser(PageEntry entry) {
@@ -401,6 +408,11 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       desktopWindow: widget.desktopWindow,
       active: active,
       favorites: favorites,
+      serverConnection: connection,
+      openedFavoriteId: entry.favoriteId,
+      onFavoriteSourceFailed: entry.favoriteId != null && entry.referer != null
+          ? () => nav.replaceCurrent(entry, entry.referer!, title: entry.title)
+          : null,
       bookmark: bookmark,
       onFullscreen: (value) => _fullscreenChanged(entry, value),
       media: WebVideo(uri, title: entry.title, page: entry.referer),
@@ -447,6 +459,10 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       desktopWindow: widget.desktopWindow,
       active: active,
       favorites: favorites,
+      serverConnection: connection,
+      openedFavoriteId: entry.favoriteId,
+      isOnlyWebVideo: (video) =>
+          memo.key.currentState?.isOnlyKnownVideo(video) == true,
       bookmark: memo.bookmark,
       onFullscreen: (value) => _fullscreenChanged(entry, value),
       onRefreshWebPage: () {
