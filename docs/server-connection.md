@@ -14,11 +14,15 @@ a certificate issued to a different name.
 2. In **Settings → Server connection**, fill in the HTTPS origin and invitation,
    then choose **Create library**. The first client creates the tenant identity
    and holds its owner key. No operator credentials go into the app.
-3. On the owner device choose **Pair another device**, and copy the one-time
-   code to the other device. Paste it under **Server connection** and choose
-   **Pair this device**. The code pins the authenticated library and carries
-   the necessary signed topology, not a private owner key. Treat the one-time
-   code as a secret until used or expired.
+3. On the owner device (Windows or Android), choose **Pair another device**.
+   On Android, open **Server connection**, choose **Scan pairing QR code**,
+   and confirm the server address shown after scanning. The app will only
+   contact that address after you confirm. On either platform you can also
+   copy the one-time code, paste it on the other device, and choose
+   **Pair this device**. Copy and paste also works if camera access is denied
+   or if a large federation history does not fit in a single QR code.
+   The QR and manual code carry the same invitation and signed topology, not
+   a private owner key. Keep both secret until used or expired.
 4. To explicitly re-pair an existing installation with the same library,
    pause its connection and enter a fresh one-time code from the owner.
    Previous device-scoped changes are retained locally and are not replayed

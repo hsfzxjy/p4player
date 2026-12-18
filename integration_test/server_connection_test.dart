@@ -1,15 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:p4player/app_settings.dart';
 import 'package:p4player/main.dart';
 import 'package:p4player/server_connection/connection_session.dart';
+import 'package:p4player/server_connection/connection_profile.dart';
 import 'package:p4player/server_connection/connection_storage.dart';
+import 'package:p4player/server_connection/pairing_qr.dart';
+import 'package:p4player/server_connection/pairing_qr_image.dart';
 import 'package:p4player/server_connection/connection_protocol.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,6 +24,8 @@ const caB64 = String.fromEnvironment('P4PLAYER_VPS_CA_B64');
 const pairingB64 = String.fromEnvironment('P4PLAYER_VPS_PAIRING_B64');
 const operatorInvite = String.fromEnvironment('P4PLAYER_VPS_OPERATOR_INVITE');
 const fixturePlatform = String.fromEnvironment('P4PLAYER_VPS_PLATFORM');
+const scanStillImage = bool.fromEnvironment('P4PLAYER_VPS_SCAN_STILL_IMAGE');
+const scanPairingQr = bool.fromEnvironment('P4PLAYER_VPS_SCAN_PAIRING_QR');
 const expectPeerUpload = bool.fromEnvironment(
   'P4PLAYER_VPS_EXPECT_PEER_UPLOAD',
 );
@@ -84,6 +92,37 @@ Future<void> verifyAndroidCredentialProtection() async {
       ),
     ),
   );
+}
+
+Future<Uint8List> renderPairingImage(WidgetTester tester) async {
+  final key = GlobalKey();
+  await tester.pumpWidget(
+    Directionality(
+      textDirection: TextDirection.ltr,
+      child: Center(
+        child: SizedBox.square(
+          dimension: 250,
+          child: RepaintBoundary(
+            key: key,
+            child: PairingQrImage(
+              payload: PairingQr.encode(utf8.decode(base64Decode(pairingB64)))!,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  return (await tester.runAsync(() async {
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 4);
+    try {
+      return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer
+          .asUint8List();
+    } finally {
+      image.dispose();
+    }
+  }))!;
 }
 
 void main() {
@@ -156,6 +195,7 @@ void main() {
       await tester.pump();
     }
 
+    final stillImage = scanStillImage ? await renderPairingImage(tester) : null;
     final newLibrary = MemoryConnectionStorage();
     await open('p4p://settings', newLibrary);
     await waitForServer(
@@ -172,6 +212,15 @@ void main() {
       'new library enrollment',
     );
 
+    await press(tester, 'server-copy-pairing');
+    await waitForServer(
+      tester,
+      () => serverKey('server-pairing-qr').evaluate().isNotEmpty,
+      'owner pairing QR code',
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
     final pairedLibrary = MemoryConnectionStorage();
     await open('p4p://settings', pairedLibrary);
     await waitForServer(
@@ -179,17 +228,69 @@ void main() {
       () => serverKey('server-pairing-code').evaluate().isNotEmpty,
       'pairing form',
     );
-    await fill(
-      tester,
-      'server-pairing-code',
-      utf8.decode(base64Decode(pairingB64)),
-    );
-    await press(tester, 'server-pair');
+    if (scanPairingQr) {
+      expect(Platform.isAndroid, isTrue);
+      await press(tester, 'server-scan-pairing');
+      if (stillImage != null) {
+        final scanner = tester.widget<MobileScanner>(
+          find.byType(MobileScanner),
+        );
+        final capture = await tester.runAsync(() async {
+          final dir = await Directory.systemTemp.createTemp('p4p-qr-');
+          try {
+            final file = await File('${dir.path}/code.png')
+                .writeAsBytes(stillImage);
+            return await scanner.controller!.analyzeImage(
+              file.path,
+              formats: const [BarcodeFormat.qrCode],
+            );
+          } finally {
+            await dir.delete(recursive: true);
+          }
+        });
+        expect(capture?.barcodes ?? [], isNotEmpty);
+        scanner.onDetect!(capture!);
+        await tester.pump();
+      }
+      await waitForServer(
+        tester,
+        () => serverKey('server-confirm-scanned-pairing').evaluate().isNotEmpty,
+        'camera scan and server confirmation',
+      );
+      expect(find.textContaining(origin), findsOneWidget);
+      expect(serverKey('server-sync'), findsNothing);
+      await press(tester, 'server-confirm-scanned-pairing');
+    } else {
+      await fill(
+        tester,
+        'server-pairing-code',
+        utf8.decode(base64Decode(pairingB64)),
+      );
+      await press(tester, 'server-pair');
+    }
     await waitForServer(
       tester,
       () => serverKey('server-sync').evaluate().isNotEmpty,
       'existing library pairing',
     );
+
+    if (scanPairingQr) {
+      final expected = DevicePairingCode.parse(
+        utf8.decode(base64Decode(pairingB64)),
+      );
+      await tester.runAsync(() async {
+        final verifier = ConnectionSession(protocol, pairedLibrary);
+        await verifier.restore();
+        expect(verifier.profile?.library, expected.charter['library_id']);
+        expect(verifier.profile?.tenant, expected.charter['tenant_id']);
+        final result = await verifier.request('/v1/search', {
+          'query': 'fixture',
+        });
+        final hits = (result['hits']! as List).cast<Map>();
+        expect(hits.map((hit) => hit['title']), contains(remoteTitle));
+      });
+      return;
+    }
 
     // The fixture video must come from the server, not a local catalog seeded
     // by the test. Only the trust anchor and pairing invitation are supplied.

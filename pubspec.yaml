@@ -50,6 +50,8 @@ dependencies:
   crypto: ^3.0.7
   cryptography: ^2.7.0
   ffi: ^2.1.4
+  qr: 4.0.1
+  mobile_scanner: 7.5.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

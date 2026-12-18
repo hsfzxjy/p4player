@@ -1,7 +1,12 @@
+import 'dart:io';
+
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app_theme.dart';
+import 'pairing_qr.dart';
+import 'pairing_qr_image.dart';
+import 'pairing_qr_scanner.dart';
 import 'server_connection.dart';
 
 class ConnectionSettings extends StatefulWidget {
@@ -28,18 +33,41 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
   Future<void> shareCode() async {
     final code = await widget.connection.pairingCode();
     if (code == null || !mounted) return;
+    final qr = PairingQr.encode(code);
     await showDialog<void>(
       context: context,
       builder: (context) => ContentDialog(
         title: const Text('Pair another device'),
-        content: const Text(
-          'Copy this one-time code to the other device’s Server connection settings. '
-          'Anyone with the code can pair until it is used or expires.',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (qr != null) ...[
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: PairingQrImage(
+                    key: const ValueKey('server-pairing-qr'),
+                    payload: qr,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            Text(
+              qr == null
+                  ? 'This pairing code is too large for a single QR code. Copy it to the other device instead.'
+                  : 'Scan with P4Player on Android, or copy the code to pair manually.',
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Anyone with this code can pair until it is used or expires.',
+            ),
+          ],
         ),
         actions: [
           Button(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: const Text('Close'),
           ),
           FilledButton(
             onPressed: () async {
@@ -52,6 +80,42 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
       ),
     );
   }
+
+  Future<void> scanCode() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (context) => const PairingQrScanner(),
+    );
+    if (!mounted || code == null) return;
+    pairing.text = code;
+    if (await widget.connection.pair(code) && mounted) pairing.clear();
+  }
+
+  Widget pairingActions(ServerConnection server, {required bool repairing}) =>
+      Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          Button(
+            key: const ValueKey('server-pair'),
+            onPressed: server.busy
+                ? null
+                : () async {
+                    if (await server.pair(pairing.text) && mounted) {
+                      pairing.clear();
+                    }
+                  },
+            child: Text(repairing ? 'Re-pair this device' : 'Pair this device'),
+          ),
+          if (Platform.isAndroid)
+            Button(
+              key: const ValueKey('server-scan-pairing'),
+              onPressed: server.busy ? null : scanCode,
+              child: const Text('Scan pairing QR code'),
+            ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -118,20 +182,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
               enabled: !server.busy,
             ),
             const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Button(
-                key: const ValueKey('server-pair'),
-                onPressed: server.busy
-                    ? null
-                    : () async {
-                        if (await server.pair(pairing.text) && mounted) {
-                          pairing.clear();
-                        }
-                      },
-                child: const Text('Pair this device'),
-              ),
-            ),
+            pairingActions(server, repairing: false),
           ] else ...[
             Text(
               server.connected
@@ -185,20 +236,7 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 enabled: !server.busy,
               ),
               const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Button(
-                  key: const ValueKey('server-pair'),
-                  onPressed: server.busy
-                      ? null
-                      : () async {
-                          if (await server.pair(pairing.text) && mounted) {
-                            pairing.clear();
-                          }
-                        },
-                  child: const Text('Re-pair this device'),
-                ),
-              ),
+              pairingActions(server, repairing: true),
             ],
             if (server.lastSynced case final last?)
               Padding(

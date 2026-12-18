@@ -30,6 +30,36 @@ Run the Windows test first against the same fixture for the cross-platform asser
 
 The ADB reverse keeps the same signed HTTPS origin on both platforms. The fixture CA is trusted only by the injected test HTTP client; normal certificate and hostname verification remain enabled. No certificate is installed into Windows, Android, or the production app. All seeded records are synthetic, and the test storage is disposable.
 
+## Android camera pairing
+
+For the real camera path, start a fresh disposable fixture as above, then
+render its Android invitation with the same QR widget shipped in the app:
+
+```powershell
+flutter test test/pairing_qr_test.dart --dart-define=P4PLAYER_QR_CAMERA_FIXTURE=_private/vps-native-run/android.json --dart-define=P4PLAYER_QR_CAMERA_IMAGE=_private/vps-native-run/camera.png
+```
+
+Start the Android emulator with `-camera-back imagefile:<absolute-path-to-camera.png>`
+(requires an emulator version supporting image-backed cameras). On that
+emulator only, install the debug APK and grant the camera permission before
+the test. Set up the same ADB reverse as above, using the fixture's port.
+
+```powershell
+adb -s emulator-5580 shell pm grant io.github.hsfzxjy.p4player android.permission.CAMERA
+flutter test integration_test/server_connection_test.dart -d emulator-5580 --dart-define-from-file=_private/vps-native-run/android.json --dart-define=P4PLAYER_VPS_SCAN_PAIRING_QR=true
+```
+
+The test waits for the scanned server confirmation, pairs only after the
+explicit tap, then confirms the library identity and searches it. Both clients
+verify that the owner sees a QR code. Keep camera images out of Git: like the
+Dart defines, they contain one-time fixture credentials.
+
+If an emulator crops the image-backed camera frame, add
+`--dart-define=P4PLAYER_VPS_SCAN_STILL_IMAGE=true` to the preceding test
+command instead. The test renders the same QR widget inside the app and
+verifies native Android QR decoding and the confirmation/enrollment flow,
+not live camera input.
+
 ## Test an existing deployment
 
 Use only a deployment explicitly authorized for synthetic test writes. An operator must provide three fresh **test-only** invitations in a local private JSON file with keys `seed`, `windows`, and `android`. The helper uses the first invitation to create a new synthetic library and seeds it over verified HTTPS. The two clients each use a separate invite for the enrollment check and a one-time pairing code for the shared test library. Existing tenant data is not used.
