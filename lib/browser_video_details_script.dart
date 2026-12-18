@@ -17,7 +17,7 @@ const browserVideoDetailsScript = r'''
         ...(outer?.context || [])].slice(0, 24)};
   };
 
-  const videoDetails = (element, batch = {}) => {
+  const videoDetails = (element, batch = {}, source = null) => {
     const v = element?.matches?.('video') ? element : null;
     const clean = (x, max = 600) => typeof x === 'string'
       ? x.replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -136,6 +136,12 @@ const browserVideoDetailsScript = r'''
     };
     if (!skip(element)) {
       add(schema?.name, 'schema', linked.includes(schema) ? 100 : 63);
+      const urls = new Set([direct?.href, frameUrl?.href, urlFor(source)?.href].filter(Boolean));
+      const declared = inlineVideoTitle(element, urls, hasOneMedia, {
+        titles: [document.title, meta('og:title'), meta('twitter:title')].map(key),
+        descriptions: [meta('og:description'), meta('description')].map(key),
+      }, key, batch);
+      if (declared) add(declared.title, 'inline-data', declared.rank);
       add(caption, 'figure', 74);
       add(articleTitle?.innerText, 'heading', 69);
       for (const h of nearest.filter(x => x.heading).slice(0, 8)) {
@@ -180,16 +186,18 @@ const browserVideoDetailsScript = r'''
     return {title, titleRank: winner?.rank, context, thumbnail: urlFor(thumb)?.href, width: v?.videoWidth, height: v?.videoHeight,
       durationMs: Number.isFinite(v?.duration) ? Math.round(v.duration * 1000) : null};
   };
-  const safeVideoDetails = (element, batch) => { try { return videoDetails(element, batch); } catch (_) { return null; } };
-  window.__p4playerReadVideoDetails = (ids) => {
+  const safeVideoDetails = (element, batch, source) => { try { return videoDetails(element, batch, source); } catch (_) { return null; } };
+  window.__p4playerReadVideoDetails = (ids, sources) => {
     const cache = new Map();
     const batch = {};
-    return ids.slice(0, 100).map(id => {
-      if (!cache.has(id)) {
+    return ids.slice(0, 100).map((id, index) => {
+      const source = Array.isArray(sources) ? sources[index] : null;
+      const cacheKey = JSON.stringify([id, source]);
+      if (!cache.has(cacheKey)) {
         const element = anchors.get(id);
-        cache.set(id, element?.isConnected ? safeVideoDetails(element, batch) : null);
+        cache.set(cacheKey, element?.isConnected ? safeVideoDetails(element, batch, source) : null);
       }
-      return cache.get(id);
+      return cache.get(cacheKey);
     });
   };
 ''';

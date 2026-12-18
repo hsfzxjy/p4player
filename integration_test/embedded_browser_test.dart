@@ -157,6 +157,32 @@ void main() {
         ''',
         {'/bridge.mp4': '石桥 · 第 3 集'},
       ),
+      '/bootstrap': (
+        '''
+          <title>Rivers of Basalt | Bonus footage | Archive</title>
+          <meta name="description" content="Rivers of Basalt documents the spring flood.">
+          <main><h1></h1>
+          <script>
+            const unrelated = {"src":"/preview.mp4","headline":"Bonus footage"};
+          </script>
+          <script>
+            const state = {"mediaUrl":"/rivers.mp4","metadata":{"display_name":"Rivers of Basalt"}};
+          </script>
+          <video src="/rivers.mp4" aria-label="Viewer" preload="none"></video></main>
+        ''',
+        {'/rivers.mp4': 'Rivers of Basalt'},
+      ),
+      '/page-bootstrap': (
+        '''
+          <title>春潮</title>
+          <meta name="description" content="春潮">
+          <main><h1></h1><script type="application/json">
+            {"pageUrl":"/page-bootstrap","url":"/original.m3u8","details":{"workTitle":"春潮"}}
+          </script>
+          <video src="/variant.mp4" preload="none"></video></main>
+        ''',
+        {'/variant.mp4': '春潮'},
+      ),
       '/controls': (
         '''
           <title>Visualizador</title>
@@ -415,9 +441,11 @@ void main() {
             addEventListener('popstate', render);
           </script>''');
         } else if (path == '/framed') {
-          response.write('''<!doctype html><title>Framed fixture</title>
-            <main><h1>Les ponts de pierre du Jura</h1>
+          response.write(
+            '''<!doctype html><title>Les ponts de pierre du Jura | Archive</title>
+            <main><h1></h1>
             <div style="width:364px;height:204px">
+              <script>window.watchData = {"url":"/child.mp4","details":{"name":"Les ponts de pierre du Jura"}};</script>
               <iframe srcdoc="$childPage" style="width:360px;height:200px"></iframe>
               <script type="application/json">{"source":"$root/child.mp4"}</script>
             </div></main>
@@ -429,7 +457,8 @@ void main() {
                   if (typeof event.data.fixtureQuiet === 'boolean') window.fixtureQuiet = event.data.fixtureQuiet;
                 }
               });
-            </script>''');
+            </script>''',
+          );
         } else {
           response.write(
             '<!doctype html><title>Other page</title><p>Other page</p>',

@@ -195,6 +195,17 @@ scope, and a publisher suffix is trimmed only if it matches an explicit
 site-name declaration. Short titles are allowed. An accessibility-only
 label or a bare tab title is not enough on its own.
 
+Pages sometimes leave the visible heading empty but keep a better title
+inside the same inline data record that identifies the video. The bridge
+also reads small JSON objects or whole-script assignments whose right-hand
+side is valid JSON. It never evaluates the script. A record must match
+the media URL and agree with publisher title or description text. If only
+its page URL matches, it must sit in the video's own single-media container
+and agree with both kinds of publisher text. This provides an independent
+path for inline configurations without depending on a site name, variable
+name, or known video platform.
+
+
 Outer-page and child-frame metadata are compared with the same ranking
 during handoff, so an embed's control label does not erase a useful
 article title. Without a sufficiently supported title the inline player

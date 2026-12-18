@@ -5,6 +5,7 @@ import 'browser_manifest_probe_script.dart';
 import 'browser_segmented_dash.dart';
 import 'browser_mp4_probe_script.dart';
 import 'browser_history.dart';
+import 'browser_inline_title_script.dart';
 import 'browser_video_buttons_script.dart';
 import 'browser_video_details_script.dart';
 import 'browser_media_takeover_script.dart';
@@ -424,6 +425,7 @@ const browserVideoScript =
     browserMp4ProbeScript +
     browserManifestProbeScript +
     browserDashProjectionScript +
+    browserInlineTitleScript +
     browserVideoDetailsScript +
     browserMediaTakeoverScript +
     browserVideoButtonsScript +

@@ -388,8 +388,12 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
     try {
       final result = await controller
           ?.callAsyncJavaScript(
-            functionBody: 'return window.__p4playerReadVideoDetails?.(ids);',
-            arguments: {'ids': videos.take(100).map((v) => v.anchor).toList()},
+            functionBody:
+                'return window.__p4playerReadVideoDetails?.(ids, sources);',
+            arguments: {
+              'ids': videos.take(100).map((v) => v.anchor).toList(),
+              'sources': videos.take(100).map((v) => v.uri.toString()).toList(),
+            },
           )
           .timeout(const Duration(milliseconds: 650));
       final payload = result?.value;

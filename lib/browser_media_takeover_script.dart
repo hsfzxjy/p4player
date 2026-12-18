@@ -257,7 +257,7 @@ const browserMediaTakeoverScript = r'''
     // A discovery anchor can be a player wrapper rather than its iframe.
     // Read the single frame that actually acknowledged the lock.
     const frame = lock.frames.size === 1 ? lock.frames.keys().next().value : null;
-    return mergeVideoDetails(safeVideoDetails(frame ?? fallback), lock.childDetails);
+    return mergeVideoDetails(safeVideoDetails(frame ?? fallback, undefined, lock.source), lock.childDetails);
   };
 
   window.__p4playerMount = async (id, token, framePath = null, source = null) => {
