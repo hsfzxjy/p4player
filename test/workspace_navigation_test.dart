@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/browser_page_memory.dart';
 import 'package:p4player/workspace_navigation.dart';
 import 'package:p4player/workspace_residency.dart';
+import 'package:p4player/workspace_session.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Widget blank(PageEntry _, bool _) => const SizedBox.shrink();
 
@@ -61,6 +63,87 @@ void main() {
     expect(nav.tabs.single.page.address, homeAddress);
     nav.dispose();
   });
+
+  test(
+    'session restores tab order and both independent history stacks',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final registry = PageRegistry([extra], standard);
+      final session = WorkspaceSession(preferences);
+      final nav = session.restore(registry);
+      final a = Uri.https('example.com', '/first');
+      final b = Uri.https('example.com', '/second');
+      final c = Uri.https('example.com', '/third');
+      nav.open(b, title: 'Second visit');
+      final web = nav.active.page;
+      web.browserMemory = BrowserPageMemory.restored([a, b, c], 1);
+      nav.open(settingsAddress);
+      nav.step(-1);
+      nav.newTab(favoritesAddress);
+      nav.newTab(Uri.parse('file:///Videos/test.mp4'));
+      nav.activate(nav.tabs[1]);
+      await session.flush();
+      nav.dispose();
+
+      final restored = WorkspaceSession(preferences).restore(registry);
+      expect(restored.tabs.map((tab) => tab.page.address), [
+        b,
+        favoritesAddress,
+        Uri.parse('file:///Videos/test.mp4'),
+      ]);
+      expect(restored.active, same(restored.tabs[1]));
+      final tab = restored.tabs[0];
+      expect(tab.page.title, 'Second visit');
+      expect(tab.page.restored, isTrue);
+      expect(tab.entries.map((page) => page.address), [
+        homeAddress,
+        b,
+        settingsAddress,
+      ]);
+      expect(tab.canBack, isTrue);
+      expect(tab.canForward, isTrue);
+      expect(tab.page.browserMemory!.history, [a, b, c]);
+      expect(tab.page.browserMemory!.index, 1);
+      expect(tab.page.browserMemory!.lastAddress, b);
+      expect(restored.tabs.last.page.memo, isNull);
+      restored.dispose();
+
+      final external = WorkspaceSession(preferences)
+          .restore(registry, initial: c);
+      expect(external.tabs.length, 4);
+      expect(external.active.page.address, c);
+      expect(external.active.page.restored, isFalse);
+      external.dispose();
+    },
+  );
+
+  test(
+    'a damaged session salvages valid pages and recovers to Start',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        WorkspaceSession.storageKey: '''
+      {"version":1,"active":10,"tabs":[null,{"index":1,"pages":[
+      {"address":"p4p://favorites"},{"address":"not a URL"},
+      {"address":"https://example.com/b","web":{"index":1,"urls":[
+      "https://example.com/a","file:///invalid","https://example.com/c"]}}]}]}
+      ''',
+      });
+      final preferences = await SharedPreferences.getInstance();
+      final registry = PageRegistry([extra], standard);
+      final partial = WorkspaceSession(preferences).restore(registry);
+      expect(partial.tabs, hasLength(1));
+      expect(partial.active.page.address, favoritesAddress);
+      expect(partial.active.entries.last.browserMemory!.address.path, '/a');
+      expect(partial.active.entries.last.browserMemory!.canStep(1), isTrue);
+      partial.dispose();
+
+      await preferences.setString(WorkspaceSession.storageKey, '{broken');
+      final start = WorkspaceSession(preferences).restore(registry);
+      expect(start.active.page.address, homeAddress);
+      start.dispose();
+    },
+  );
 
   testWidgets('warm views expire or are reclaimed under pressure', (
     tester,

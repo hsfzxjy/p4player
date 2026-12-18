@@ -182,6 +182,18 @@ non-black, changing frames for direct video, HLS, segmented DASH, and
 manifest-free fragmented MP4. Use this extra screen check on graphics
 configurations that report video dimensions but display a black surface.
 
+### Browser tabs after restart
+
+P4Player locally saves each tab's workspace history and the WebView's
+URL history at its current Back/Forward position. An inactive restored
+tab has no running WebView until selected. It then loads its current
+URL using the existing isolated browser profile. This is URL-based
+restoration, not serialization of the WebView or player: form contents,
+live page state and active takeovers are not replayed. A local WebView
+regression reopens a workspace with two independent browser histories,
+verifies no background page is loaded on startup, and navigates both
+restored Back/Forward stacks.
+
 ### Metadata captured for favorites
 
 When the browser has identified the video, P4Player ranks title candidates

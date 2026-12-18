@@ -45,6 +45,7 @@ class PagePlayback extends StatefulWidget {
     required this.onFullscreen,
     this.desktopWindow,
     this.media,
+    this.autoplay = true,
     this.host,
     this.onRefreshWebPage,
   });
@@ -56,6 +57,7 @@ class PagePlayback extends StatefulWidget {
   final ValueChanged<bool> onFullscreen;
   final Window? desktopWindow;
   final WebVideo? media;
+  final bool autoplay;
   final PlaybackHost? host;
   final VoidCallback? onRefreshWebPage;
 
@@ -106,7 +108,7 @@ class PagePlaybackState extends State<PagePlayback> {
         unawaited(
           _open(
             media,
-            play: widget.active && !restore,
+            play: widget.active && widget.autoplay && !restore,
             start: restore ? old.position : Duration.zero,
           ),
         );

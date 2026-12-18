@@ -26,6 +26,7 @@ class EmbeddedBrowser extends StatefulWidget {
     required this.visible,
     required this.onChanged,
     required this.onRestoreHistory,
+    this.onHistoryChanged,
     required this.onPrepare,
     required this.onPlay,
     required this.onStop,
@@ -37,6 +38,7 @@ class EmbeddedBrowser extends StatefulWidget {
   final BrowserPageMemory memory;
   final bool visible;
   final VoidCallback onChanged;
+  final VoidCallback? onHistoryChanged;
   final ValueChanged<Uri> onRestoreHistory;
   final Future<bool> Function(WebVideo) onPrepare;
   final Future<void> Function(WebVideo, Duration, VideoDetails) onPlay;
@@ -253,8 +255,9 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       }
       if (index >= 0 && urls[index] == uri) {
         final back = canBack, forward = canForward, title = pageTitle;
-        liveHistory.update(urls, index);
+        final changed = liveHistory.update(urls, index);
         pageTitle ??= items[snapshot!.currentIndex!].title;
+        if (changed) widget.onHistoryChanged?.call();
         if (back != canBack || forward != canForward || title != pageTitle) {
           widget.onChanged();
         }
@@ -288,6 +291,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       }
       await dismissInline();
       if (!mounted) return;
+      historyRequest++;
       widget.memory.restoreStep(delta);
       widget.onRestoreHistory(widget.memory.address);
     } catch (_) {

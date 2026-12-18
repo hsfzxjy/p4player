@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'browser_history.dart';
+import 'browser_page_memory.dart';
 
 final homeAddress = Uri.parse('p4p://home');
 final settingsAddress = Uri.parse('p4p://settings');
@@ -72,22 +73,34 @@ class PageRegistry {
 }
 
 class PageEntry {
-  PageEntry(this.definition, this.address, {String? title, this.referer})
-    : title = title ?? definition.title(address);
+  PageEntry(
+    this.definition,
+    this.address, {
+    String? title,
+    this.referer,
+    this.browserMemory,
+    this.restored = false,
+  }) : title = title ?? definition.title(address);
 
   final PageDefinition definition;
   final Uri? referer;
   Uri address;
   String title;
+  final bool restored;
+  BrowserPageMemory? browserMemory;
   Object? memo;
   bool fullscreen = false;
 }
 
 class WorkspaceTab {
-  WorkspaceTab(PageEntry start) : _entries = [start];
+  WorkspaceTab(PageEntry start) : this.restored([start], 0);
+  WorkspaceTab.restored(List<PageEntry> entries, this._index)
+    : _entries = List.of(entries);
 
   final List<PageEntry> _entries;
-  var _index = 0;
+  int _index;
+  int get index => _index;
+  List<PageEntry> get entries => UnmodifiableListView(_entries);
 
   PageEntry get page => _entries[_index];
   bool get canBack => _index > 0;
@@ -95,8 +108,19 @@ class WorkspaceTab {
 }
 
 class WorkspaceNavigation extends ChangeNotifier {
-  WorkspaceNavigation(this.registry, {Uri? initial}) {
-    newTab(initial ?? homeAddress);
+  WorkspaceNavigation(
+    this.registry, {
+    Uri? initial,
+    List<WorkspaceTab> restored = const [],
+    int activeIndex = 0,
+  }) {
+    if (restored.isEmpty) {
+      newTab(initial ?? homeAddress);
+    } else {
+      _tabs.addAll(restored);
+      active = _tabs[activeIndex];
+      if (initial != null && active.page.address != initial) newTab(initial);
+    }
   }
 
   final PageRegistry registry;

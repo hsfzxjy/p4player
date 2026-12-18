@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:fluent_ui/fluent_ui.dart';
@@ -26,6 +27,7 @@ import 'windows_window_chrome.dart';
 import 'workspace_address_bar.dart';
 import 'workspace_navigation.dart';
 import 'workspace_residency.dart';
+import 'workspace_session.dart';
 import 'workspace_start_page.dart';
 import 'workspace_tab_chrome.dart';
 import 'video_details.dart';
@@ -47,7 +49,7 @@ Uri? _streamSource(Uri uri) =>
 String _videoName(Uri uri) => uri.pathSegments.lastOrNull ?? uri.host;
 
 class _BrowserMemo {
-  _BrowserMemo(Uri address) : web = BrowserPageMemory(address);
+  _BrowserMemo(this.web);
   final BrowserPageMemory web;
   final bookmark = PlaybackBookmark();
 
@@ -86,6 +88,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   final addressFocus = FocusNode();
   final rootFocus = FocusNode();
   late final WorkspaceNavigation nav;
+  late final WorkspaceSession session;
+  late final AppLifecycleListener lifecycle;
   late final WorkspaceResidency residency;
   var tabsOpen = false, _browserUpdatePending = false;
 
@@ -98,7 +102,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     final initial = widget.initialAddress == null
         ? null
         : workspaceAddress(widget.initialAddress!);
-    nav = WorkspaceNavigation(
+    session = WorkspaceSession(widget.settings.preferences);
+    nav = session.restore(
       PageRegistry(
         [
           PageDefinition(
@@ -165,10 +170,24 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       if (mounted) setState(() {});
     })..update(nav.active.page, nav.entries);
     nav.addListener(_navigationChanged);
+    lifecycle = AppLifecycleListener(
+      onInactive: () => unawaited(session.flush()),
+      onPause: () => unawaited(session.flush()),
+      onExitRequested: () async {
+        await session.flush().timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        );
+        return AppExitResponse.exit;
+      },
+    );
+    if (initial != null) unawaited(session.flush());
   }
 
   @override
   void dispose() {
+    lifecycle.dispose();
+    unawaited(session.flush());
     nav.removeListener(_navigationChanged);
     nav.dispose();
     residency.dispose();
@@ -179,6 +198,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   }
 
   void _navigationChanged() {
+    unawaited(session.flush());
     setState(() {
       residency.update(nav.active.page, nav.entries);
     });
@@ -384,6 +404,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       bookmark: bookmark,
       onFullscreen: (value) => _fullscreenChanged(entry, value),
       media: WebVideo(uri, title: entry.title, page: entry.referer),
+      autoplay: !entry.restored,
     );
   }
 
@@ -392,11 +413,14 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     if (state == null || !mounted) return;
     if (state.current case final uri?) {
       final title = state.pageTitle?.trim();
-      final nextTitle = title == null || title.isEmpty ? uri.host : title;
+      final nextTitle = title == null || title.isEmpty
+          ? (entry.address == uri ? entry.title : uri.host)
+          : title;
       if (entry.address != uri || entry.title != nextTitle) {
         entry
           ..address = uri
           ..title = nextTitle;
+        session.historyChanged();
         _refreshBrowserChrome();
         return;
       }
@@ -415,7 +439,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   }
 
   Widget _web(PageEntry entry, bool active) {
-    final memo = (entry.memo ??= _BrowserMemo(entry.address)) as _BrowserMemo;
+    final web = entry.browserMemory ??= BrowserPageMemory(entry.address);
+    final memo = (entry.memo ??= _BrowserMemo(web)) as _BrowserMemo;
     return PagePlayback(
       key: _playbackKey(entry),
       appSettings: widget.settings,
@@ -434,10 +459,14 @@ class _PageWorkspaceState extends State<PageWorkspace> {
         memory: memo.web,
         visible: active,
         onChanged: () => _browserChanged(entry, memo),
-        onRestoreHistory: (address) => setState(() {
-          entry.address = address;
-          entry.title = address.host;
-        }),
+        onHistoryChanged: session.historyChanged,
+        onRestoreHistory: (address) {
+          setState(() {
+            entry.address = address;
+            entry.title = history.titleFor(address) ?? address.host;
+          });
+          unawaited(session.flush());
+        },
         onPrepare: prepare,
         onPlay: play,
         onStop: stop,
