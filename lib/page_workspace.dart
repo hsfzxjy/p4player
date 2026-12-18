@@ -128,6 +128,10 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                 onRemove: connection.removeFavorite,
                 server: connection,
                 onOpenRemote: _openRemoteFavorite,
+                onOpenWebPage: (uri) {
+                  addressFocus.unfocus();
+                  nav.newTab(uri);
+                },
               ),
             ),
           ),

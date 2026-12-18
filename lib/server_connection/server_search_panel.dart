@@ -17,11 +17,13 @@ class ServerSearchPanel extends StatefulWidget {
     required this.onOpen,
     required this.localContent,
     required this.onOpenLocal,
+    required this.onDetails,
   });
   final ServerConnection connection;
   final ValueChanged<RemoteFavorite> onOpen;
   final Widget localContent;
   final ValueChanged<VideoRecord> onOpenLocal;
+  final void Function(VideoRecord, RemoteFavorite?) onDetails;
 
   @override
   State<ServerSearchPanel> createState() => _ServerSearchPanelState();
@@ -116,6 +118,7 @@ class _ServerSearchPanelState extends State<ServerSearchPanel> {
         if (!known.contains(hit.videoId))
           serverCard(hit.videoId, hit.title, details: hit.details),
     ];
+    final byId = {for (final hit in hits) hit.videoId: hit};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -186,10 +189,10 @@ class _ServerSearchPanelState extends State<ServerSearchPanel> {
             child: VideoCardGrid(
               key: ValueKey(activeQuery),
               items: merged,
+              onDetails: (card) =>
+                  widget.onDetails(card, byId[serverVideoId(card.source)]),
               onOpen: (card) {
-                final match = hits
-                    .where((hit) => hit.videoId == serverVideoId(card.source))
-                    .firstOrNull;
+                final match = byId[serverVideoId(card.source)];
                 if (match != null) {
                   widget.onOpen(match);
                 } else {

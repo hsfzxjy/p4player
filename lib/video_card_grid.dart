@@ -14,10 +14,11 @@ class VideoCardGrid extends StatefulWidget {
     required this.items,
     required this.onOpen,
     this.onRemove,
+    this.onDetails,
   });
   final List<VideoRecord> items;
   final ValueChanged<VideoRecord> onOpen;
-  final ValueChanged<VideoRecord>? onRemove;
+  final ValueChanged<VideoRecord>? onRemove, onDetails;
 
   @override
   State<VideoCardGrid> createState() => _VideoCardGridState();
@@ -73,6 +74,9 @@ class _VideoCardGridState extends State<VideoCardGrid> {
                   video: list[i],
                   thumbnailHeight: math.max(72, width * 9 / 16),
                   onOpen: () => widget.onOpen(list[i]),
+                  onDetails: widget.onDetails == null
+                      ? null
+                      : () => widget.onDetails!(list[i]),
                   onRemove: widget.onRemove == null
                       ? null
                       : () => widget.onRemove!(list[i]),
@@ -116,14 +120,17 @@ class _VideoCard extends StatelessWidget {
     required this.thumbnailHeight,
     required this.onOpen,
     this.onRemove,
+    this.onDetails,
   });
   final VideoRecord video;
   final double thumbnailHeight;
   final VoidCallback onOpen;
-  final VoidCallback? onRemove;
+  final VoidCallback? onRemove, onDetails;
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final radius = BorderRadius.circular(onDetails == null ? 0 : 8);
     final placeholder = Center(
       child: Icon(
         system.FluentIcons.video_clip_20_regular,
@@ -168,13 +175,15 @@ class _VideoCard extends StatelessWidget {
             builder: (_, state) => DecoratedBox(
               decoration: BoxDecoration(
                 color: state.isHovered
-                    ? AppPalette.of(context).chrome
+                    ? (onDetails == null
+                          ? palette.chrome
+                          : palette.addressFocused)
                     : AppPalette.of(context).surface,
                 border: Border.all(color: AppPalette.of(context).separator),
-                borderRadius: BorderRadius.circular(0),
+                borderRadius: radius,
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(0),
+                borderRadius: radius,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -237,14 +246,30 @@ class _VideoCard extends StatelessWidget {
             ),
           ),
         ),
+        if (onDetails case final show?)
+          Positioned(
+            top: 5,
+            left: 5,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: actionIcon(
+                system.FluentIcons.info_20_regular,
+                'Video details',
+                show,
+              ),
+            ),
+          ),
         if (onRemove case final remove?)
           Positioned(
-            top: 3,
-            right: 3,
+            top: 5,
+            right: 5,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: AppPalette.of(context).surface,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(6),
               ),
               child: actionIcon(
                 system.FluentIcons.dismiss_16_regular,

@@ -1,6 +1,8 @@
 import 'package:fluent_ui/fluent_ui.dart';
 
 import 'app_theme.dart';
+import 'favorite_details_dialog.dart';
+import 'server_connection/favorite_sync.dart';
 import 'video_card_grid.dart';
 import 'video_details.dart';
 import 'server_connection/server_connection.dart';
@@ -16,6 +18,7 @@ class FavoritesPanel extends StatefulWidget {
     required this.onRemove,
     this.server,
     this.onOpenRemote,
+    this.onOpenWebPage,
   });
 
   final List<VideoRecord> items;
@@ -23,6 +26,7 @@ class FavoritesPanel extends StatefulWidget {
   final ValueChanged<String> onRemove;
   final ServerConnection? server;
   final ValueChanged<RemoteFavorite>? onOpenRemote;
+  final ValueChanged<Uri>? onOpenWebPage;
 
   @override
   State<FavoritesPanel> createState() => _FavoritesPanelState();
@@ -30,6 +34,23 @@ class FavoritesPanel extends StatefulWidget {
 
 class _FavoritesPanelState extends State<FavoritesPanel> {
   String query = '';
+
+  Future<void> _showDetails(VideoRecord card, {RemoteFavorite? result}) async {
+    final server = widget.server;
+    final id = serverVideoId(card.source);
+    final selected = await showDialog<Uri>(
+      context: context,
+      builder: (_) => FavoriteDetailsDialog(
+        video: card,
+        remote: result,
+        allowWebNavigation: widget.onOpenWebPage != null,
+        loadRemote: result == null && server != null && id != null
+            ? () => server.details(id)
+            : null,
+      ),
+    );
+    if (mounted && selected != null) widget.onOpenWebPage?.call(selected);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +90,7 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
               key: ValueKey(query),
               items: list,
               onOpen: widget.onOpen,
+              onDetails: _showDetails,
               onRemove: widget.server?.busy == true
                   ? null
                   : (video) => widget.onRemove(video.source),
@@ -124,6 +146,8 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                                     connection: widget.server!,
                                     onOpen: widget.onOpenRemote!,
                                     onOpenLocal: widget.onOpen,
+                                    onDetails: (card, result) =>
+                                        _showDetails(card, result: result),
                                     localContent: local,
                                   )
                                 : local,
