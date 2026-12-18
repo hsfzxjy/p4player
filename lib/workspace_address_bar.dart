@@ -1,8 +1,11 @@
 import 'package:fluent_ui/fluent_ui.dart';
-import 'package:flutter/services.dart' show TextInputAction;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' as m;
 
+import 'address_history_match.dart';
+import 'browser_history.dart';
 import 'player_chrome.dart';
+import 'workspace_address_suggestions.dart';
 import 'app_theme.dart';
 import 'workspace_tab_chrome.dart';
 
@@ -13,6 +16,7 @@ class WorkspaceAddressBar extends StatefulWidget {
     required this.title,
     required this.owner,
     required this.focus,
+    required this.history,
     required this.onSubmit,
     required this.mobile,
     required this.onOpenFile,
@@ -31,6 +35,7 @@ class WorkspaceAddressBar extends StatefulWidget {
   final String title;
   final Object owner;
   final FocusNode focus;
+  final BrowserHistory history;
   final bool mobile;
   final bool Function(String) onSubmit;
   final VoidCallback onOpenFile, onHome, onSettings, onFavorites, onHistory;
@@ -44,6 +49,9 @@ class WorkspaceAddressBar extends StatefulWidget {
 class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
   late final input = TextEditingController(text: widget.address.toString());
   final mobileMenu = FlyoutController();
+  final suggestionsOverlay = OverlayPortalController();
+  List<AddressSuggestion> suggestions = const [];
+  int selected = -1;
   bool invalid = false;
 
   @override
@@ -55,7 +63,11 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
   void _focusChanged() {
     if (!widget.focus.hasFocus) {
       input.text = widget.address.toString();
-      if (widget.mobile || invalid) setState(() => invalid = false);
+      final hadSuggestions = suggestions.isNotEmpty;
+      _clearSuggestions();
+      if (widget.mobile || invalid || hadSuggestions) {
+        setState(() => invalid = false);
+      }
       return;
     }
     if (widget.mobile) setState(() {});
@@ -79,6 +91,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
         (!widget.focus.hasFocus && widget.address != oldWidget.address)) {
       input.text = widget.address.toString();
       invalid = false;
+      _clearSuggestions();
     }
   }
 
@@ -97,6 +110,110 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
       setState(() => invalid = true);
     }
   }
+
+  void _clearSuggestions() {
+    if (suggestionsOverlay.isShowing) suggestionsOverlay.hide();
+    suggestions = const [];
+    selected = -1;
+  }
+
+  void _edited(String text) {
+    if (!widget.focus.hasFocus) return;
+    final matches = matchAddressHistory(widget.history, text);
+    if (matches.isEmpty && suggestionsOverlay.isShowing) {
+      suggestionsOverlay.hide();
+    } else if (matches.isNotEmpty && !suggestionsOverlay.isShowing) {
+      suggestionsOverlay.show();
+    }
+    if (matches.isEmpty && suggestions.isEmpty && !invalid) return;
+    setState(() {
+      suggestions = matches;
+      selected = -1;
+      invalid = false;
+    });
+  }
+
+  KeyEventResult _suggestionKey(FocusNode _, KeyEvent event) {
+    if (suggestions.isEmpty || !widget.focus.hasFocus || event is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
+    final composing = input.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        setState(() => selected = (selected + 1) % suggestions.length);
+      case LogicalKeyboardKey.arrowUp:
+        setState(
+          () =>
+              selected = selected <= 0 ? suggestions.length - 1 : selected - 1,
+        );
+      case LogicalKeyboardKey.escape:
+        setState(_clearSuggestions);
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        if (selected < 0) return KeyEventResult.ignored;
+        if (event is KeyDownEvent) _submitEditing(input.text);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _submitEditing(String value) =>
+      submit(selected < 0 ? value : suggestions[selected].address.toString());
+
+  Widget _withSuggestions(Widget child) =>
+      OverlayPortal.overlayChildLayoutBuilder(
+        controller: suggestionsOverlay,
+        overlayChildBuilder: (context, layout) {
+          if (suggestions.isEmpty || !widget.focus.hasFocus) {
+            return const SizedBox.shrink();
+          }
+          final anchor = MatrixUtils.transformRect(
+            layout.childPaintTransform,
+            Offset.zero & layout.childSize,
+          );
+          final top = anchor.bottom + (widget.mobile ? separatorHeight : 0);
+          final width = layout.overlaySize.width;
+          final maxHeight =
+              layout.overlaySize.height -
+              top -
+              MediaQuery.viewInsetsOf(context).bottom;
+          if (maxHeight <= 0) return const SizedBox.shrink();
+          return Stack(
+            children: [
+              Positioned(
+                top: top,
+                left: widget.mobile ? 0 : anchor.left,
+                right: widget.mobile ? 0 : width - anchor.right,
+                child: TextFieldTapRegion(
+                  child: WorkspaceAddressSuggestions(
+                    suggestions: suggestions,
+                    selected: selected,
+                    mobile: widget.mobile,
+                    maxHeight: maxHeight,
+                    contentPadding: EdgeInsets.only(
+                      left: widget.mobile ? anchor.left + 12 : 10,
+                      right: widget.mobile ? width - anchor.right + 12 : 10,
+                    ),
+                    onSelect: (candidate) =>
+                        submit(candidate.address.toString()),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+        child: child,
+      );
 
   static const separatorHeight = 1.0;
 
@@ -150,6 +267,83 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
         ),
     ];
     final showTitle = widget.mobile && !widget.focus.hasFocus;
+    final editor = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _suggestionKey,
+      child: Stack(
+        alignment: Alignment.centerLeft,
+        children: [
+          IgnorePointer(
+            ignoring: showTitle,
+            child: Opacity(
+              opacity: showTitle ? 0 : 1,
+              child: TextBox(
+                key: const ValueKey('workspace-address'),
+                controller: input,
+                padding: widget.mobile
+                    ? kTextBoxPadding
+                    : const EdgeInsetsDirectional.fromSTEB(9, 3, 5, 3),
+                focusNode: widget.focus,
+                placeholder: 'Enter an address or file path',
+                keyboardType: TextInputType.url,
+                textInputAction: TextInputAction.go,
+                onChanged: _edited,
+                onTapOutside: (_) => widget.focus.unfocus(),
+                onEditingComplete: () {},
+                onSubmitted: _submitEditing,
+                suffix: widget.mobile
+                    ? null
+                    : IconButton(
+                        icon: const Icon(
+                          m.Icons.arrow_forward,
+                          size: 16,
+                          semanticLabel: 'Go to address',
+                        ),
+                        onPressed: () => submit(input.text),
+                        style: compactChromeIconStyle,
+                      ),
+              ),
+            ),
+          ),
+          if (showTitle)
+            Positioned.fill(
+              child: IconButton(
+                key: const ValueKey('workspace-address-title'),
+                style: ButtonStyle(
+                  padding: const WidgetStatePropertyAll(kTextBoxPadding),
+                  backgroundColor: WidgetStateProperty.resolveWith(
+                    (states) =>
+                        states.contains(WidgetState.hovered) ||
+                            states.contains(WidgetState.pressed)
+                        ? resources.controlFillColorSecondary
+                        : resources.controlFillColorDisabled,
+                  ),
+                  shape: WidgetStatePropertyAll(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(4),
+                      side: BorderSide(
+                        color: resources.controlStrokeColorDefault,
+                      ),
+                    ),
+                  ),
+                ),
+                onPressed: widget.focus.requestFocus,
+                icon: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    widget.title,
+                    style: TextStyle(color: palette.muted),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
     final addressRow = Padding(
       key: const ValueKey('workspace-address-row'),
       padding: widget.mobile
@@ -193,86 +387,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
               ),
               const SizedBox(width: 6),
             ],
-            Expanded(
-              child: Stack(
-                alignment: Alignment.centerLeft,
-                children: [
-                  IgnorePointer(
-                    ignoring: showTitle,
-                    child: Opacity(
-                      opacity: showTitle ? 0 : 1,
-                      child: TextBox(
-                        key: const ValueKey('workspace-address'),
-                        controller: input,
-                        padding: widget.mobile
-                            ? kTextBoxPadding
-                            : const EdgeInsetsDirectional.fromSTEB(9, 3, 5, 3),
-                        focusNode: widget.focus,
-                        placeholder: 'Enter an address or file path',
-                        keyboardType: TextInputType.url,
-                        textInputAction: TextInputAction.go,
-                        onChanged: (_) {
-                          if (invalid) setState(() => invalid = false);
-                        },
-                        onTapOutside: widget.mobile
-                            ? (_) => widget.focus.unfocus()
-                            : null,
-                        onEditingComplete: () {},
-                        onSubmitted: submit,
-                        suffix: widget.mobile
-                            ? null
-                            : IconButton(
-                                icon: const Icon(
-                                  m.Icons.arrow_forward,
-                                  size: 16,
-                                  semanticLabel: 'Go to address',
-                                ),
-                                onPressed: () => submit(input.text),
-                                style: compactChromeIconStyle,
-                              ),
-                      ),
-                    ),
-                  ),
-                  if (showTitle)
-                    Positioned.fill(
-                      child: IconButton(
-                        key: const ValueKey('workspace-address-title'),
-                        style: ButtonStyle(
-                          padding: const WidgetStatePropertyAll(
-                            kTextBoxPadding,
-                          ),
-                          backgroundColor: WidgetStateProperty.resolveWith(
-                            (states) =>
-                                states.contains(WidgetState.hovered) ||
-                                    states.contains(WidgetState.pressed)
-                                ? resources.controlFillColorSecondary
-                                : resources.controlFillColorDisabled,
-                          ),
-                          shape: WidgetStatePropertyAll(
-                            RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(4),
-                              side: BorderSide(
-                                color: resources.controlStrokeColorDefault,
-                              ),
-                            ),
-                          ),
-                        ),
-                        onPressed: widget.focus.requestFocus,
-                        icon: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Text(
-                            widget.title,
-                            style: TextStyle(color: palette.muted),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            Expanded(child: widget.mobile ? editor : _withSuggestions(editor)),
             if (videoCount != null) ...[
               const SizedBox(width: 4),
               AppTooltip(
@@ -355,7 +470,10 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.mobile)
-            FlyoutTarget(controller: mobileMenu, child: addressRow)
+            FlyoutTarget(
+              controller: mobileMenu,
+              child: _withSuggestions(addressRow),
+            )
           else
             addressRow,
           if (invalid)

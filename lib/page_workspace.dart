@@ -480,6 +480,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                 title: entry.title,
                 owner: entry,
                 focus: addressFocus,
+                history: history,
                 onSubmit: _submit,
                 mobile: isMobile,
                 onOpenFile: _pickFile,

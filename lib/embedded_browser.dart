@@ -162,8 +162,37 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       widget.memory.lastAddress = uri;
       widget.onChanged();
     }
-    if (record) widget.history.record(uri);
+    if (record) widget.history.record(uri, title: pageTitle);
     unawaited(updateNavigation());
+  }
+
+  void _updatePageTitle(String? title) {
+    if (!mounted) return;
+    if (current case final address?) {
+      if (failedAddress == null) widget.history.updateTitle(address, title);
+    }
+    if (pageTitle == title) return;
+    pageTitle = title;
+    widget.onChanged();
+  }
+
+  Future<void> _capturePageTitle(InAppWebViewController browser) async {
+    final address = current;
+    final generation = navigation;
+    if (address == null || failedAddress != null) return;
+    try {
+      final title = await browser.getTitle();
+      if (mounted &&
+          current == address &&
+          navigation == generation &&
+          failedAddress == null &&
+          title != null &&
+          title.isNotEmpty) {
+        _updatePageTitle(title);
+      }
+    } catch (_) {
+      // The WebView can be disposed before the platform returns its title.
+    }
   }
 
   void resetPageVideos({required bool restore}) {
@@ -705,6 +734,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       }
       _progress.value = 100;
       updateAddress(url, record: failedAddress == null);
+      unawaited(_capturePageTitle(browser));
       if (!widget.visible) unawaited(setPageVisibility(false));
       final saved = restoreScroll;
       restoreScroll = null;
@@ -727,11 +757,7 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
         unawaited(rescanPage(browser));
       }
     },
-    onTitleChanged: (_, title) {
-      if (!mounted || pageTitle == title) return;
-      pageTitle = title;
-      widget.onChanged();
-    },
+    onTitleChanged: (_, title) => _updatePageTitle(title),
     onScrollChanged: (_, x, y) {
       final address = current;
       if (mounted && address != null && restoreScroll == null) {
