@@ -56,7 +56,7 @@ Windows bundles [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/not
 
 For desktop distribution or manual copying, keep the Windows runner and its adjacent DLLs and `data/` directory together. The Android debug APK is for local testing.
 
-Self-hosted favorites sync and encrypted video support are not part of this build.
+Self-hosted favorites sync and encrypted video support are not part of this build. The proposed [Sync and on-demand federation specification](docs/sync-federation-spec.md) is available for review.
 
 ## License
 
