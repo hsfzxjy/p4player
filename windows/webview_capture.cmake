@@ -148,6 +148,28 @@ if(TARGET "${webview_target}")
       }
 ]=])
 
+  p4_replace_capture([=[
+  void TextureBridge::Stop()
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    StopInternal();
+  }
+]=] [=[
+  void TextureBridge::Stop()
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    StopInternal();
+    // Retire WinRT capture on the platform thread. The bridge itself may
+    // survive until the raster thread acknowledges texture unregistration.
+    if (capture_item_) {
+      if (on_closed_token_.value != 0) {
+        capture_item_->remove_Closed(on_closed_token_);
+      }
+      capture_item_ = nullptr;
+    }
+  }
+]=])
+
   set(patched "${CMAKE_CURRENT_BINARY_DIR}/p4_webview_capture.cc")
   file(CONFIGURE OUTPUT "${patched}" CONTENT "${implementation}" @ONLY)
   list(REMOVE_ITEM webview_sources "${capture_source}")
@@ -155,4 +177,32 @@ if(TARGET "${webview_target}")
   target_sources("${webview_target}" PRIVATE "${patched}")
   set_source_files_properties("${patched}" TARGET_DIRECTORY "${webview_target}"
     PROPERTIES INCLUDE_DIRECTORIES "${webview_dir}/custom_platform_view")
+
+  # Flutter unregisters external textures asynchronously on the raster thread.
+  # Keep both the callback storage and its raw bridge target alive until then.
+  set(platform_source "custom_platform_view/custom_platform_view.cc")
+  if(NOT platform_source IN_LIST webview_sources)
+    message(FATAL_ERROR "WebView2 texture teardown patch needs review.")
+  endif()
+  set(original "${webview_dir}/${platform_source}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${original}")
+  file(READ "${original}" implementation)
+  p4_replace_capture([=[
+    texture_registrar_->UnregisterTexture(texture_id_, nullptr);
+]=] [=[
+    texture_bridge_->Stop();
+    auto bridge = std::shared_ptr<TextureBridge>(std::move(texture_bridge_));
+    auto texture = std::shared_ptr<flutter::TextureVariant>(
+      std::move(flutter_texture_));
+    texture_registrar_->UnregisterTexture(texture_id_, [bridge, texture]() {});
+]=])
+  set(patched "${CMAKE_CURRENT_BINARY_DIR}/p4_webview_platform_view.cc")
+  file(CONFIGURE OUTPUT "${patched}" CONTENT "${implementation}" @ONLY)
+  list(REMOVE_ITEM webview_sources "${platform_source}")
+  set_property(TARGET "${webview_target}" PROPERTY SOURCES "${webview_sources}")
+  target_sources("${webview_target}" PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/p4_webview_capture.cc" "${patched}")
+  set_source_files_properties("${patched}" TARGET_DIRECTORY "${webview_target}"
+    PROPERTIES INCLUDE_DIRECTORIES "${webview_dir}/custom_platform_view")
+
 endif()
