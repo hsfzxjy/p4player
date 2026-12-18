@@ -1,0 +1,315 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+import '../video_details.dart';
+import 'connection_profile.dart';
+import 'connection_protocol.dart';
+import 'sync_engine.dart';
+import 'sync_records.dart';
+
+const serverVideoScheme = 'p4p';
+const serverVideoHost = 'server-video';
+
+VideoRecord serverCard(String id, String title, {VideoDetails? details}) =>
+    VideoRecord(
+      'p4p://server-video/$id',
+      title,
+      details: details ?? const VideoDetails(),
+    );
+
+String? serverVideoId(String source) {
+  final uri = Uri.tryParse(source);
+  if (uri == null ||
+      uri.scheme != serverVideoScheme ||
+      uri.host != serverVideoHost ||
+      uri.pathSegments.length != 1) {
+    return null;
+  }
+  final id = uri.pathSegments.single;
+  return RegExp(r'^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$').hasMatch(id)
+      ? id
+      : null;
+}
+
+class FavoriteSync {
+  FavoriteSync(this.engine);
+  final SyncEngine engine;
+
+  static String localKey(String source) =>
+      sha256.convert(utf8.encode(source)).toString();
+
+  Map<String, WireObject> get _ledger => _maps(engine.metadata['favorites']);
+  Map<String, WireObject> get _removals => _maps(engine.metadata['removals']);
+
+  Map<String, WireObject> _maps(Object? raw) => raw is! Map
+      ? {}
+      : requireConnectionObject(raw)
+            .map((key, value) => MapEntry(key, requireConnectionObject(value)));
+
+  List<VideoRecord> visible(List<VideoRecord> local) {
+    final records = engine.records;
+    final ledger = _ledger;
+    final removed = _removals;
+    final rejected = engine.rejected;
+    final aliases = <String, WireObject>{};
+    final media = <String, String>{};
+    for (final record in records.values) {
+      final id = record['video_id']! as String;
+      for (final alias
+          in (record['aliases'] as List? ?? const []).whereType<String>()) {
+        aliases[alias] = record;
+      }
+      for (final src
+          in (record['playback_sources'] as List? ?? const [])
+              .whereType<Map>()) {
+        if (src['kind'] == 'direct_media' && src['url'] is String) {
+          media[src['url'] as String] = id;
+        }
+      }
+    }
+    final matched = <String>{};
+    final display = <VideoRecord>[];
+    for (final video in local) {
+      final entry = ledger[localKey(video.source)];
+      final id = entry?['video_id'];
+      if (id is String) {
+        final remote = records[id] ?? aliases[id];
+        if (remote != null) {
+          matched.add(remote['video_id']! as String);
+          if (entry?['synced'] == true &&
+              remote['favorite_generation'] == null &&
+              entry?['fingerprint'] == favoriteSyncFingerprint(video)) {
+            // Keep the original local copy/thumbnail without showing a
+            // confirmed remote removal as a live favorite.
+            continue;
+          }
+        }
+      }
+      final direct = favoriteSyncDirectIdentity(video);
+      if (media[direct] case final canonical?) {
+        matched.add(canonical);
+      }
+      display.add(video);
+    }
+    for (final video in records.values) {
+      final record = RemoteFavorite.tryParse(video);
+      if (record == null ||
+          record.favoriteGeneration == null ||
+          matched.contains(record.videoId) ||
+          (removed[record.videoId]?['generation'] ==
+                  record.favoriteGeneration &&
+              !rejected.containsKey(removed[record.videoId]?['op_id']))) {
+        continue;
+      }
+      display.add(
+        serverCard(record.videoId, record.title, details: record.details),
+      );
+    }
+    return display;
+  }
+
+  bool _directMatch(WireObject video, String locator) {
+    final raw = video['playback_sources'];
+    if (raw is! List) return false;
+    return requireConnectionObjects(raw)
+        .any((x) => x['kind'] == 'direct_media' && x['url'] == locator);
+  }
+
+  WireObject? _get(Map<String, WireObject> values, String id) {
+    if (values[id] case final record?) return record;
+    for (final value in values.values) {
+      final aliases = value['aliases'];
+      if (aliases is List && aliases.contains(id)) return value;
+    }
+    return null;
+  }
+
+  String? serverIdForCard(VideoRecord video) {
+    final remoteId = serverVideoId(video.source);
+    if (remoteId != null) return remoteId;
+    final id = _ledger[localKey(video.source)]?['video_id'];
+    return id is String ? cached(id)?.videoId ?? id : null;
+  }
+
+  RemoteFavorite? cached(String id) =>
+      RemoteFavorite.tryParse(_get(engine.records, id));
+
+  Future<int> stageLocal(List<VideoRecord> local) async {
+    final records = engine.records;
+    final ledger = _ledger;
+    final tombstones = engine.favoriteTombstones;
+    final removed = _removals;
+    final sourceKeys = {for (final item in local) localKey(item.source)};
+    final operations = <WireObject>[];
+    var skipped = 0;
+    for (final video in local) {
+      final fingerprint = favoriteSyncFingerprint(video);
+      if (fingerprint == null) {
+        skipped++;
+        continue;
+      }
+      final key = localKey(video.source);
+      final previous = ledger[key];
+      if (previous?['fingerprint'] == fingerprint &&
+          previous?['present'] == true) {
+        continue;
+      }
+      final direct = favoriteSyncDirectIdentity(video);
+      final initialId = previous?['video_id'] as String?;
+      final existing = initialId != null
+          ? _get(records, initialId)
+          : direct == null
+          ? null
+          : records.values.where((v) => _directMatch(v, direct)).firstOrNull;
+      final id =
+          existing?['video_id'] as String? ??
+          initialId ??
+          ConnectionProtocol.newUuid();
+      final oldGeneration = existing?['favorite_generation'] as String?;
+      final isReadd = previous?['present'] == false;
+      final wasKnown = previous?['present'] == true;
+      final add = oldGeneration == null && (!wasKnown || isReadd);
+      final generation =
+          oldGeneration ??
+          (add
+              ? ConnectionProtocol.newId()
+              : previous?['generation'] as String?);
+      final observed =
+          tombstones[id] ??
+          (isReadd ? (previous?['generation'] as String?) : null);
+      final next = buildFavoriteOperations(
+        video,
+        videoId: id,
+        newId: ConnectionProtocol.newId,
+        generation: generation,
+        observedTombstone: observed,
+        includeFavorite: add,
+      );
+      if (next.isEmpty) continue;
+      operations.addAll(next);
+      final addOp = next
+          .where((op) => op['kind'] == 'favorite.add')
+          .firstOrNull;
+      removed.remove(id);
+      ledger[key] = {
+        'video_id': id,
+        'generation': generation,
+        'fingerprint': fingerprint,
+        'present': true,
+        'synced': oldGeneration != null || previous?['synced'] == true && !add,
+        if (addOp != null) 'add_op': addOp['op_id'],
+      };
+    }
+    for (final entry in ledger.entries) {
+      final previous = entry.value;
+      if (sourceKeys.contains(entry.key) || previous['present'] != true) {
+        continue;
+      }
+      final id = previous['video_id']! as String;
+      final generation = previous['generation'] as String?;
+      final record = _get(records, id);
+      final canonical = record?['video_id'] as String? ?? id;
+      if (generation != null &&
+          (record == null || record['favorite_generation'] == generation)) {
+        final operation = buildFavoriteRemoval(
+          videoId: canonical,
+          generation: generation,
+          newId: ConnectionProtocol.newId,
+        );
+        operations.add(operation);
+        removed[canonical] = {
+          'generation': generation,
+          'op_id': operation['op_id'],
+        };
+      }
+      previous['present'] = false;
+    }
+    final metadata = {
+      ...engine.metadata,
+      'favorites': ledger,
+      'removals': removed,
+    };
+    if (operations.isNotEmpty ||
+        jsonEncode(metadata) != jsonEncode(engine.metadata)) {
+      await engine.enqueueAll(operations, metadata: metadata);
+    }
+    return skipped;
+  }
+
+  Future<void> stageRemoteRemoval(String id) async {
+    final record = cached(id);
+    final generation = record?.favoriteGeneration;
+    if (record == null || generation == null) return;
+    final removed = _removals;
+    final existing = removed[record.videoId];
+    if (existing?['generation'] == generation &&
+        !engine.rejected.containsKey(existing?['op_id'])) {
+      return;
+    }
+    final operation = buildFavoriteRemoval(
+      videoId: record.videoId,
+      generation: generation,
+      newId: ConnectionProtocol.newId,
+    );
+    removed[record.videoId] = {
+      'generation': generation,
+      'op_id': operation['op_id'],
+    };
+    await engine.enqueueAll(
+      [operation],
+      metadata: {...engine.metadata, 'removals': removed},
+    );
+  }
+
+  Future<void> reconcile() async {
+    final records = engine.records;
+    final ledger = _ledger;
+    final removed = _removals;
+    final rejected = engine.rejected;
+    var changed = false;
+    for (final entry in ledger.values) {
+      if (entry['present'] != true) continue;
+      final record = _get(records, entry['video_id']! as String);
+      if (record == null) continue;
+      final canonical = record['video_id']! as String;
+      final live = record['favorite_generation'];
+      if (live == null) continue;
+      final failedAdd = rejected[entry['add_op']]?['receipt'];
+      final aliasMerge =
+          canonical != entry['video_id'] &&
+          failedAdd is Map &&
+          failedAdd['code'] == 'favorite_conflict';
+      if (live != entry['generation'] && !aliasMerge) continue;
+      if (entry['synced'] != true || aliasMerge) {
+        entry['synced'] = true;
+        entry['video_id'] = canonical;
+        entry['generation'] = live;
+        changed = true;
+      }
+    }
+    final retired = removed.entries
+        .where((entry) {
+          final generation = records[entry.key]?['favorite_generation'];
+          return rejected.containsKey(entry.value['op_id']) ||
+              (records.containsKey(entry.key) &&
+                  generation != entry.value['generation']);
+        })
+        .map((entry) => entry.key)
+        .toList();
+    for (final id in retired) {
+      removed.remove(id);
+      changed = true;
+    }
+    if (changed) {
+      await engine.enqueueAll(
+        [],
+        metadata: {
+          ...engine.metadata,
+          'favorites': ledger,
+          'removals': removed,
+        },
+      );
+    }
+  }
+}
