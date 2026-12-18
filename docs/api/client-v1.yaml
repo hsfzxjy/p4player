@@ -64,7 +64,7 @@ paths:
       operationId: discoverFederation
       summary: Discover a signed current or successor manifest
       description: Pinned discovery endpoint; returns signed topology only, never catalog data. Caller validates continuity
-        from the pinned charter and known manifest.
+        from the pinned charter and known manifest. If all trusted entry points are gone, re-pair explicitly.
       security: []
       requestBody:
         required: true
@@ -128,10 +128,12 @@ paths:
   /v1/search:
     post:
       operationId: searchLibrary
-      summary: Search a certified complete library view
-      description: Enrolled device with operation scope.
+      summary: Search a certified complete library view at its stated checkpoint
+      description: Accepts the normal device credential or an unexpired writer-signed replica search grant.
+        Only the current writer may issue or renew grants; replica results are labeled and may lag.
       security:
       - deviceBearer: []
+      - replicaSearchBearer: []
       requestBody:
         required: true
         content:
@@ -481,6 +483,10 @@ components:
       type: http
       scheme: bearer
       description: Short-lived tenant/library-audience-bound credential; opaque to protocol consumers.
+    replicaSearchBearer:
+      type: http
+      scheme: bearer
+      description: Short-lived writer-signed grant accepted only for search at an eligible certified replica.
   schemas:
     Capabilities:
       type: object
@@ -604,7 +610,7 @@ components:
         coverage:
           type: object
           properties:
-            kind: {const: complete}
+            kind: {enum: [complete, replica], description: A replica view is complete only at its stated checkpoint and may lag.}
             checkpoint: {$ref: ./common.yaml#/$defs/Checkpoint}
             ranking_profile: {type: string, minLength: 1, maxLength: 80, description: Ranking profile.}
           required:
@@ -620,6 +626,13 @@ components:
           anyOf:
           - {type: string, minLength: 1, maxLength: 4096, description: Opaque cursor bound to its original scope and checkpoint.}
           - {type: 'null'}
+        replica_search_grant:
+          type: object
+          description: Present only when issued by the active writer after normal device authorization.
+          properties:
+            token: {type: string, minLength: 1, maxLength: 8192, description: Treat as a credential and never log.}
+            expires_at: {type: string, format: date-time}
+          required: [token, expires_at]
       required:
       - coverage
       - hits
