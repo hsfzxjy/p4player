@@ -47,9 +47,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final settings = AppSettings(await SharedPreferences.getInstance());
       await tester.pumpWidget(P4PlayerApp(settings: settings));
-      final home = tester.element(
-        find.text('Open a video or browse to a page.'),
-      );
+      final home = tester.element(find.text('Open file'));
       expect(DefaultTextStyle.of(home).style.fontFamily, windowsUiFontFamily);
       await tester.pumpWidget(const SizedBox.shrink());
       settings.dispose();

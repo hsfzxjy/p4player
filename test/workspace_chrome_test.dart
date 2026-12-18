@@ -125,7 +125,8 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.getRect(field), initialBounds);
           await expectFlatFill(field, palette.addressFocused);
-          await tester.tap(find.text('Open a video or browse to a page.'));
+          final viewport = find.byKey(const ValueKey('workspace-viewport'));
+          await tester.tapAt(tester.getTopLeft(viewport) + const Offset(8, 8));
           await tester.pumpAndSettle();
           await expectFlatFill(initialField, palette.addressIdle);
           expect(tester.takeException(), isNull);
@@ -184,7 +185,7 @@ void main() {
     expect(find.text('Tabs (2)'), findsNothing);
     await tester.tap(find.text('p4p://home'));
     await tester.pumpAndSettle();
-    expect(find.text('Open a video or browse to a page.'), findsOneWidget);
+    expect(find.text('Open file'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -15,48 +15,87 @@ class WorkspaceStartPage extends StatelessWidget {
   final VoidCallback onOpenFile, onEnterAddress, onFavorites, onSettings;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            system.FluentIcons.play_circle_48_regular,
-            color: AppPalette.of(context).accent,
-            size: 52,
-          ),
-          const SizedBox(height: 10),
-          const Text(
-            'p4player',
-            style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Open a video or browse to a page.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppPalette.of(context).muted),
-          ),
-          const SizedBox(height: 22),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              FilledButton(
-                onPressed: onOpenFile,
-                child: const Text('Open file'),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      const margin = 16.0;
+      const gap = 12.0;
+      final side = ((constraints.maxWidth - margin * 2 - gap) / 2).clamp(
+        0.0,
+        128.0,
+      );
+      final accent = AppPalette.of(context).accent;
+
+      Widget tile(String label, IconData icon, VoidCallback action) =>
+          SizedBox.square(
+            dimension: side,
+            child: Button(
+              onPressed: action,
+              style: const ButtonStyle(
+                padding: WidgetStatePropertyAll(EdgeInsets.all(8)),
               ),
-              Button(
-                onPressed: onEnterAddress,
-                child: const Text('Enter address'),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 28, color: accent),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
-              Button(onPressed: onFavorites, child: const Text('Favorites')),
-              Button(onPressed: onSettings, child: const Text('Settings')),
-            ],
+            ),
+          );
+
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(margin),
+          child: SizedBox(
+            width: side * 2 + gap,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    tile(
+                      'Open file',
+                      system.FluentIcons.folder_open_28_regular,
+                      onOpenFile,
+                    ),
+                    const SizedBox(width: gap),
+                    tile(
+                      'Enter address',
+                      system.FluentIcons.globe_28_regular,
+                      onEnterAddress,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: gap),
+                Row(
+                  children: [
+                    tile(
+                      'Favorites',
+                      system.FluentIcons.star_28_regular,
+                      onFavorites,
+                    ),
+                    const SizedBox(width: gap),
+                    tile(
+                      'Settings',
+                      system.FluentIcons.settings_28_regular,
+                      onSettings,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ],
-      ),
-    ),
+        ),
+      );
+    },
   );
 }
