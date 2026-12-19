@@ -5,10 +5,12 @@ import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart' as m;
 import 'package:media_kit/media_kit.dart';
 import 'package:p4player/app_settings.dart';
 import 'package:p4player/favorites.dart';
 import 'package:p4player/playback_view.dart';
+import 'package:p4player/player_chrome.dart';
 import 'package:p4player/player_screen.dart';
 import 'package:p4player/server_connection/connection_profile.dart';
 import 'package:p4player/server_connection/connection_protocol.dart';
@@ -181,6 +183,16 @@ void main() {
       expect(
         tester.widget<PlaybackView>(find.byType(PlaybackView)).favorite,
         isTrue,
+      );
+      final slider = find.byType(m.Slider);
+      final playPause = find.byWidgetPredicate(
+        (w) => w is AppTooltip && w.message == 'Play / pause',
+      );
+      expect(tester.getSize(slider).width, greaterThan(60));
+      expect(
+        tester.getCenter(slider).dy,
+        closeTo(tester.getCenter(playPause).dy, 0.1),
+        reason: 'In-page playback uses the same one-row seek controls',
       );
       expect(
         favorites.items,

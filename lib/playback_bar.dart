@@ -46,11 +46,120 @@ class PlaybackBar extends StatelessWidget {
   final VoidCallback? onFavorite, onSavePrivate;
   final ValueChanged<Duration> onPreview, onSeek;
 
+  static const _minimumRowWidth = 136.0;
+
+  Widget _seekSlider(BuildContext context) {
+    final end = math.max(duration.inMilliseconds, 1);
+    return m.Material(
+      color: const Color(0x00000000),
+      child: m.SliderTheme(
+        data: m.SliderThemeData(
+          trackHeight: 3,
+          trackShape: BufferedSliderTrack(buffered, duration),
+          activeTrackColor: AppPalette.night.accent,
+          inactiveTrackColor: const Color(0xff56616b),
+          thumbColor: AppPalette.night.accent,
+          overlayColor: MediaQuery.disableAnimationsOf(context)
+              ? Colors.transparent
+              : const Color(0x3083c5ed),
+          overlayShape: full
+              ? null
+              : const m.RoundSliderOverlayShape(overlayRadius: 12),
+          thumbShape: const m.RoundSliderThumbShape(enabledThumbRadius: 6),
+        ),
+        child: m.Slider(
+          value: position.inMilliseconds.clamp(0, end).toDouble(),
+          max: end.toDouble(),
+          semanticFormatterCallback: (value) =>
+              clockText(Duration(milliseconds: value.round())),
+          onChanged: !canSeek
+              ? null
+              : (value) => onPreview(Duration(milliseconds: value.round())),
+          onChangeEnd: !canSeek
+              ? null
+              : (value) => onSeek(Duration(milliseconds: value.round())),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final end = math.max(duration.inMilliseconds, 1);
+    // Reserve seek space and allow for wider labels at large text scales.
+    final textScale = MediaQuery.textScalerOf(context);
+    final extraLabelWidth = math.max(0.0, textScale.scale(14) - 14) * 8;
+    final controlWidth = full ? width : width - 112 - extraLabelWidth;
+    final elapsed = clockText(position);
+    final time = Text(
+      full || width >= 340 ? '$elapsed / ${clockText(duration)}' : elapsed,
+      style: AppType.playbackTime,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final row = Row(
+      children: [
+        actionIcon(
+          playing
+              ? system.FluentIcons.pause_20_regular
+              : system.FluentIcons.play_20_regular,
+          'Play / pause',
+          () => onAction(PlayerAction.playPause),
+        ),
+        if (controlWidth >= 340)
+          actionIcon(
+            system.FluentIcons.rewind_20_regular,
+            'Seek backward',
+            () => onAction(PlayerAction.backward),
+          ),
+        if (controlWidth >= 340)
+          actionIcon(
+            system.FluentIcons.fast_forward_20_regular,
+            'Seek forward',
+            () => onAction(PlayerAction.forward),
+          ),
+        if (full || width >= 272) ...[
+          const SizedBox(width: 4),
+          if (full)
+            time
+          else
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width * 0.26),
+              child: time,
+            ),
+        ],
+        if (full) const Spacer() else Expanded(child: _seekSlider(context)),
+        if (controlWidth >= 435)
+          actionIcon(
+            volume == 0
+                ? system.FluentIcons.speaker_mute_20_regular
+                : system.FluentIcons.speaker_2_20_regular,
+            'Mute / unmute',
+            () => onAction(PlayerAction.mute),
+          ),
+        if (controlWidth >= 375)
+          Button(
+            onPressed: () => onRate(rate >= 2 ? 0.75 : rate + 0.25),
+            child: Text('${rate.toStringAsFixed(2)}x'),
+          ),
+        if ((full || width >= 220) && onFavorite != null)
+          FavoritePlaybackButton(
+            favorite: favorite,
+            privateFavorite: privateFavorite,
+            onToggle: onFavorite!,
+            onSavePrivate: onSavePrivate,
+          ),
+        actionIcon(
+          full
+              ? system.FluentIcons.full_screen_minimize_20_regular
+              : system.FluentIcons.full_screen_maximize_20_regular,
+          'Fullscreen',
+          () => onAction(PlayerAction.fullscreen),
+        ),
+      ],
+    );
+    final inset = !full && width < 272 ? 6.0 : 10.0;
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 12, 10, 7),
+      padding: EdgeInsets.fromLTRB(inset, full ? 12 : 5, inset, 7),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -67,93 +176,13 @@ class PlaybackBar extends StatelessWidget {
               padding: const EdgeInsets.only(left: 12, top: 3),
               child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
-          m.Material(
-            color: const Color(0x00000000),
-            child: m.SliderTheme(
-              data: m.SliderThemeData(
-                trackHeight: 3,
-                trackShape: BufferedSliderTrack(buffered, duration),
-                activeTrackColor: AppPalette.night.accent,
-                inactiveTrackColor: const Color(0xff56616b),
-                thumbColor: AppPalette.night.accent,
-                overlayColor: MediaQuery.disableAnimationsOf(context)
-                    ? Colors.transparent
-                    : const Color(0x3083c5ed),
-                thumbShape: const m.RoundSliderThumbShape(
-                  enabledThumbRadius: 6,
-                ),
-              ),
-              child: m.Slider(
-                value: position.inMilliseconds.clamp(0, end).toDouble(),
-                max: end.toDouble(),
-                semanticFormatterCallback: (value) =>
-                    clockText(Duration(milliseconds: value.round())),
-                onChanged: !canSeek
-                    ? null
-                    : (value) =>
-                          onPreview(Duration(milliseconds: value.round())),
-                onChangeEnd: !canSeek
-                    ? null
-                    : (value) => onSeek(Duration(milliseconds: value.round())),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              actionIcon(
-                playing
-                    ? system.FluentIcons.pause_20_regular
-                    : system.FluentIcons.play_20_regular,
-                'Play / pause',
-                () => onAction(PlayerAction.playPause),
-              ),
-              if (width >= 340)
-                actionIcon(
-                  system.FluentIcons.rewind_20_regular,
-                  'Seek backward',
-                  () => onAction(PlayerAction.backward),
-                ),
-              if (width >= 340)
-                actionIcon(
-                  system.FluentIcons.fast_forward_20_regular,
-                  'Seek forward',
-                  () => onAction(PlayerAction.forward),
-                ),
-              const SizedBox(width: 4),
-              Text(
-                '${clockText(position)} / ${clockText(duration)}',
-                style: AppType.playbackTime,
-              ),
-              const Spacer(),
-              if (width >= 435)
-                actionIcon(
-                  volume == 0
-                      ? system.FluentIcons.speaker_mute_20_regular
-                      : system.FluentIcons.speaker_2_20_regular,
-                  'Mute / unmute',
-                  () => onAction(PlayerAction.mute),
-                ),
-              if (width >= 375)
-                Button(
-                  onPressed: () => onRate(rate >= 2 ? 0.75 : rate + 0.25),
-                  child: Text('${rate.toStringAsFixed(2)}x'),
-                ),
-              if (onFavorite case final toggle?)
-                FavoritePlaybackButton(
-                  favorite: favorite,
-                  privateFavorite: privateFavorite,
-                  onToggle: toggle,
-                  onSavePrivate: onSavePrivate,
-                ),
-              actionIcon(
-                full
-                    ? system.FluentIcons.full_screen_minimize_20_regular
-                    : system.FluentIcons.full_screen_maximize_20_regular,
-                'Fullscreen',
-                () => onAction(PlayerAction.fullscreen),
-              ),
-            ],
-          ),
+          if (full) _seekSlider(context),
+          if (!full && width < _minimumRowWidth)
+            FittedBox(
+              child: SizedBox(width: _minimumRowWidth - 12, child: row),
+            )
+          else
+            row,
         ],
       ),
     );

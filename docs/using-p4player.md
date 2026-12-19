@@ -19,6 +19,8 @@ Switching tabs pauses background playback. P4Player keeps up to two recent inact
 
 ## Playback controls
 
+In windowed playback, including web videos that P4Player takes over, drag the seek bar between the playback buttons. Fullscreen keeps the seek bar on a separate row.
+
 | Windows | Android |
 | --- | --- |
 | Space plays or pauses. Left and Right seek five seconds by default. | Tap to show or hide controls. Double-tap left to rewind, center to play or pause, and right to skip forward. |
