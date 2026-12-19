@@ -100,6 +100,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   bool get _privateUnlocked => _privateAccess.value;
   int _privateEpoch = 0;
   Completer<void>? _privateForeground;
+  ListenerId? _privateWindowListener;
   var tabsOpen = false, _browserUpdatePending = false;
 
   bool get mobile => defaultTargetPlatform == TargetPlatform.android;
@@ -219,9 +220,20 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       if (mounted) setState(() {});
     })..update(nav.active.page, nav.entries);
     nav.addListener(_navigationChanged);
+    _privateWindowListener = widget.desktopWindow?.addListener((event) {
+      if (event is WindowMinimizedEvent) {
+        _lockPrivateFavorites();
+      } else if (event is WindowBlurredEvent &&
+          _privateUnlocked &&
+          !_ownsPrivateForeground) {
+        _lockPrivateFavorites();
+      }
+    });
     lifecycle = AppLifecycleListener(
       onInactive: () {
-        if (!mobile && !_unlocking) _lockPrivateFavorites();
+        if (!mobile && !_unlocking && !_ownsPrivateForeground) {
+          _lockPrivateFavorites();
+        }
         unawaited(session.flush());
       },
       onResume: _finishPrivateForegroundWait,
@@ -241,6 +253,9 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   @override
   void dispose() {
     lifecycle.dispose();
+    if (_privateWindowListener case final listener?) {
+      widget.desktopWindow?.removeListener(listener);
+    }
     _finishPrivateForegroundWait();
     _privateAccess.dispose();
     unawaited(session.flush());
@@ -438,7 +453,12 @@ class _PageWorkspaceState extends State<PageWorkspace> {
         _showUnlockUnavailable(result);
         return;
       }
-      if (!await _waitForPrivateForeground(epoch)) return;
+      if (!await _waitForPrivateForeground(epoch)) {
+        if (mounted && epoch == _privateEpoch) {
+          _showUnlockUnavailable(PrivateFavoriteVerification.focusLost);
+        }
+        return;
+      }
       await setPrivateFavoritesPreviewProtected(true);
       if (!_canRevealPrivate(epoch)) {
         await _clearPreviewGuard();
@@ -456,13 +476,31 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     }
   }
 
+  bool get _ownsPrivateForeground {
+    // The top-level Win32 window is authoritative on desktop. Flutter's child
+    // view can stay inactive after the separate Windows Hello window closes.
+    final window = widget.desktopWindow;
+    return window != null
+        ? window.isFocused && !window.isMinimized
+        : WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  }
+
   bool _canRevealPrivate(int epoch) =>
-      mounted &&
-      _privateEpoch == epoch &&
-      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      mounted && _privateEpoch == epoch && _ownsPrivateForeground;
 
   Future<bool> _waitForPrivateForeground(int epoch) async {
     if (_canRevealPrivate(epoch)) return true;
+    if (widget.desktopWindow case final window?) {
+      final deadline = Stopwatch()..start();
+      while (mounted &&
+          epoch == _privateEpoch &&
+          !window.isMinimized &&
+          deadline.elapsed < const Duration(seconds: 2)) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        if (_canRevealPrivate(epoch)) return true;
+      }
+      return false;
+    }
     if (!mounted ||
         epoch != _privateEpoch ||
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.inactive) {
@@ -489,7 +527,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   ]) {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!mounted ||
-        (lifecycle != AppLifecycleState.resumed &&
+        (!_ownsPrivateForeground &&
+            lifecycle != AppLifecycleState.resumed &&
             lifecycle != AppLifecycleState.inactive)) {
       return;
     }
@@ -499,6 +538,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
         windows
             ? 'Windows Hello is not available for this account. Set up a PIN under Windows Settings → Accounts → Sign-in options, then try again.'
             : 'Device verification is unavailable. Set up a screen lock in Android settings, then try again.',
+      PrivateFavoriteVerification.focusLost => 'Verification finished, but P4Player did not regain focus. Click the P4Player window and try again.',
       PrivateFavoriteVerification.tryAgain => 'Device verification is temporarily unavailable. Try again in a moment.',
       PrivateFavoriteVerification.incomplete =>
         'Verification was not completed. Your private favorites remain locked.',
@@ -537,7 +577,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   void _backgrounded() {
     // The native authentication sheet may temporarily make Flutter inactive.
     // Once content is visible, the background always locks it.
-    if (!_unlocking || _privateUnlocked || _privateForeground != null) {
+    if (!_ownsPrivateForeground &&
+        (!_unlocking || _privateUnlocked || _privateForeground != null)) {
       _lockPrivateFavorites();
       _finishPrivateForegroundWait();
     }
