@@ -245,11 +245,6 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
     final palette = AppPalette.of(context);
     const addressRadius = BorderRadius.all(Radius.circular(0));
     final items = [
-      if (widget.mobile && videoCount != null)
-        MenuFlyoutItem(
-          text: const Text('Refresh'),
-          onPressed: widget.onRefresh,
-        ),
       MenuFlyoutItem(
         text: const Text('Open file'),
         onPressed: widget.onOpenFile,
@@ -326,7 +321,9 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
               child: IconButton(
                 key: const ValueKey('workspace-address-title'),
                 style: ButtonStyle(
-                  padding: const WidgetStatePropertyAll(kTextBoxPadding),
+                  padding: const WidgetStatePropertyAll(
+                    EdgeInsetsDirectional.fromSTEB(10, 5, 40, 6),
+                  ),
                   backgroundColor: WidgetStatePropertyAll(palette.addressIdle),
                   shape: const WidgetStatePropertyAll(
                     RoundedRectangleBorder(borderRadius: addressRadius),
@@ -342,6 +339,22 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
                   ),
+                ),
+              ),
+            ),
+          if (showTitle)
+            PositionedDirectional(
+              end: 2,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: workspaceIcon(
+                  system.FluentIcons.arrow_clockwise_20_regular,
+                  'Refresh',
+                  widget.onRefresh,
+                  key: const ValueKey('mobile-address-refresh'),
+                  size: 18,
+                  style: compactChromeIconStyle,
                 ),
               ),
             ),
