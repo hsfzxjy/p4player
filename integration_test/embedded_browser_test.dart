@@ -183,12 +183,20 @@ void main() {
         ''',
         {'/variant.mp4': '春潮'},
       ),
+      '/document-title-only': (
+        '''
+          <title>夜间渡船为什么改线？</title>
+          <main><video src="/ferry.mp4" preload="none"></video></main>
+          <aside><h2>Reader comments</h2></aside>
+        ''',
+        {'/ferry.mp4': '夜间渡船为什么改线？'},
+      ),
       '/controls': (
         '''
           <title>Visualizador</title>
           <video src="/bare.mp4" aria-label="Visualizador" preload="none"></video>
         ''',
-        {'/bare.mp4': null},
+        {'/bare.mp4': 'Visualizador'},
       ),
     };
     server.listen((request) async {

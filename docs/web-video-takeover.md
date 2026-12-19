@@ -204,8 +204,8 @@ page metadata and player-control labels. Independent source types that
 agree provide extra evidence; repeated aliases of the same type do not.
 Page-wide metadata is only considered in an unambiguous single-media
 scope, and a publisher suffix is trimmed only if it matches an explicit
-site-name declaration. Short titles are allowed. An accessibility-only
-label or a bare tab title is not enough on its own.
+site-name declaration. Short titles are allowed. The score orders eligible
+candidates; even a lone tab title or accessibility label may win.
 
 Pages sometimes leave the visible heading empty but keep a better title
 inside the same inline data record that identifies the video. The bridge
@@ -220,10 +220,9 @@ name, or known video platform.
 
 Outer-page and child-frame metadata are compared with the same ranking
 during handoff, so an embed's control label does not erase a useful
-article title. Without a sufficiently supported title the inline player
-shows "Untitled video". These rules are heuristic: a page with no usable
-title evidence will stay untitled, and titles of poorly marked-up content
-may still be ambiguous. Context is collected separately from relevant
+article title. When there are no eligible candidates, the inline player
+shows "Untitled video". Low-ranked labels can still be generic when no
+better evidence is available. Context is collected separately from relevant
 paragraphs, captions and publisher descriptions, excluding navigation,
 related links and marked advertising when identifiable.
 Decoder dimensions and duration take precedence.
@@ -233,8 +232,8 @@ stored title and context; it does not send them to a service.
 
 The local WebView regression covers a named outer article around a generic
 iframe player, separate titles and a missing title on one multi-video page,
-an exact media URL match in a later JSON-LD script, and a declared site
-suffix. It uses no third-party pages or media downloads.
+an exact media URL match in a later JSON-LD script, a declared site suffix,
+and a standalone tab title on a single-video page. It uses no third-party pages or media downloads.
 
 ### Source map
 

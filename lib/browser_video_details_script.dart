@@ -2,7 +2,7 @@ const browserVideoDetailsScript = r'''
   // Bridge-only title rank; never stored in favorite records or sent to sync.
   const rankedVideoTitle = (details) => {
     const title = typeof details?.title === 'string' ? details.title.trim().slice(0, 240) : '';
-    return title && Number.isFinite(details.titleRank) && details.titleRank >= 46 && details.titleRank <= 112
+    return title && Number.isFinite(details.titleRank)
       ? {title, titleRank: details.titleRank} : {};
   };
 
@@ -11,7 +11,7 @@ const browserVideoDetailsScript = r'''
     const a = rankedVideoTitle(outer);
     const b = rankedVideoTitle(child);
     return {...child, title: undefined, titleRank: undefined,
-      ...((b.titleRank || 0) >= (a.titleRank || 0) ? b : a),
+      ...((b.titleRank ?? -Infinity) >= (a.titleRank ?? -Infinity) ? b : a),
       thumbnail: child.thumbnail || outer?.thumbnail,
       context: [...(Array.isArray(child.context) ? child.context.slice(0, 24) : []),
         ...(outer?.context || [])].slice(0, 24)};
@@ -162,13 +162,13 @@ const browserVideoDetailsScript = r'''
     }
     const ranked = candidates.map(candidate => {
       const supporting = new Set(candidates.filter(other =>
-        other.family !== candidate.family && other.rank >= 46 &&
+        other.family !== candidate.family &&
         other.normalized === candidate.normalized)
         .map(other => other.family));
       return {...candidate, rank: candidate.rank + Math.min(12, supporting.size * 6)};
     });
     ranked.sort((a, b) => b.rank - a.rank);
-    const winner = ranked.find(x => x.rank >= 46);
+    const winner = ranked[0];
     const title = winner?.title;
     const heading = clean(articleTitle?.innerText) || nearest.find(x => x.heading)?.text;
     const context = [];
