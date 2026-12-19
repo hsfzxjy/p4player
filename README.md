@@ -6,11 +6,15 @@
 
 </div>
 
-P4Player is a video player with a built-in web browser for Windows and Android. Open a webpage and start a video as you normally would. If P4Player can play it, its own player appears in the same spot on the page. There's no video link to copy and no need to leave the page. If it can't, the site's player stays available.
+P4Player is a video player for Windows and Android that also lets you build a personal media library from videos you find on the web.
 
-The point is to stop relearning how to watch a video every time you switch sites. Set up the way you like to skip, pause, or seek with a swipe, and use those same controls on supported web videos and local files.
+Open a site in the built-in browser and watch supported videos right on the page with P4Player's controls. You get the same playback experience across sites and for local files, with shortcuts and gestures you can set once and use wherever you watch in P4Player. If a video isn't supported, the site's player stays available.
 
-When you save a video, P4Player keeps a link back to the page you found it on. Your favorites stay on your device unless you choose to sync them through a server you host.
+Save videos from different sites to one searchable library. Each saved video keeps a link to its original page, so you can go back to where you found it.
+
+## Sync across devices
+
+Save a video on your PC and find it on your phone. The optional [P4Player sync server](server/vps/README.md) keeps your collection on a server you run, rather than tying it to a hosted account. You can search the collection from a paired device without downloading the whole library first. Only the information about your saved videos syncs, not the video files themselves. If you only use one device, the library works without a server.
 
 ## Installation
 
