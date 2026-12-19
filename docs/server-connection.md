@@ -123,6 +123,12 @@ Switching away from or minimizing the app does not lock it. If you are
 handing over the device, lock the private view first. The app always starts
 locked.
 
+The cloud button next to the address-bar menu shows whether a server is
+connected, local changes are waiting, sync is running, or sync needs
+attention. Click the upload or checkmark icon to sync. An unconnected,
+paused, or failed state opens Settings in a new tab. Sync status does not
+count local-only favorites that cannot be sent to a server.
+
 Private favorites sync to newly updated paired clients in the same library;
 no second library or additional pairing is needed. Use **Sync favorites** to
 send changes from one device and receive them on another. An offline device

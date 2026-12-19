@@ -31,6 +31,7 @@ import 'workspace_residency.dart';
 import 'workspace_session.dart';
 import 'workspace_start_page.dart';
 import 'workspace_tab_chrome.dart';
+import 'workspace_sync_button.dart';
 import 'video_details.dart';
 
 final _privateFavoritesAddress = Uri.parse('p4p://private-favorites');
@@ -768,6 +769,14 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                   onOpenFile: _pickFile,
                   onHome: _home,
                   onSettings: _openSettings,
+                  syncButton: WorkspaceSyncButton(
+                    connection: connection,
+                    onSettings: () {
+                      _closeOverlay();
+                      addressFocus.unfocus();
+                      nav.newTab(settingsAddress);
+                    },
+                  ),
                   onFavorites: _openFavorites,
                   onHistory: _showHistory,
                   onBack: canBack ? () => _step(-1) : null,

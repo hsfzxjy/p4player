@@ -198,6 +198,49 @@ class FavoriteSync {
     }
   }
 
+  bool hasLocalChanges(List<VideoRecord> local) {
+    final ledger = _ledger;
+    final keys = <String>{};
+    for (final video in local) {
+      final key = localKey(video.source);
+      keys.add(key);
+      final fingerprint = favoriteSyncFingerprint(video);
+      if (fingerprint != null && _needsUpsert(ledger[key], fingerprint)) {
+        return true;
+      }
+    }
+    final records = engine.records;
+    final removed = _removals;
+    return ledger.entries.any(
+      (entry) =>
+          !keys.contains(entry.key) &&
+          entry.value['present'] == true &&
+          _pendingRemoval(entry.value, records, removed) != null,
+    );
+  }
+
+  bool _needsUpsert(WireObject? previous, String fingerprint) =>
+      previous?['fingerprint'] != fingerprint || previous?['present'] != true;
+
+  ({String id, String generation})? _pendingRemoval(
+    WireObject previous,
+    Map<String, WireObject> records,
+    Map<String, WireObject> removed,
+  ) {
+    final generation = previous['generation'] as String?;
+    if (generation == null) return null;
+    final id = previous['video_id']! as String;
+    final record = _get(records, id);
+    final canonical = record?['video_id'] as String? ?? id;
+    final removal = removed[canonical];
+    if ((record != null && record['favorite_generation'] != generation) ||
+        (removal?['generation'] == generation &&
+            !engine.rejected.containsKey(removal?['op_id']))) {
+      return null;
+    }
+    return (id: canonical, generation: generation);
+  }
+
   Future<int> stageLocal(List<VideoRecord> local) async {
     final records = engine.records;
     final ledger = _ledger;
@@ -215,10 +258,7 @@ class FavoriteSync {
       }
       final key = localKey(video.source);
       final previous = ledger[key];
-      if (previous?['fingerprint'] == fingerprint &&
-          previous?['present'] == true) {
-        continue;
-      }
+      if (!_needsUpsert(previous, fingerprint)) continue;
       final direct = favoriteSyncDirectIdentity(video);
       final initialId = previous?['video_id'] as String?;
       final existing = initialId != null
@@ -282,15 +322,10 @@ class FavoriteSync {
       if (sourceKeys.contains(entry.key) || previous['present'] != true) {
         continue;
       }
-      final id = previous['video_id']! as String;
-      final generation = previous['generation'] as String?;
-      final record = _get(records, id);
-      final canonical = record?['video_id'] as String? ?? id;
-      final removal = removed[canonical];
-      if (generation != null &&
-          (record == null || record['favorite_generation'] == generation) &&
-          (removal?['generation'] != generation ||
-              engine.rejected.containsKey(removal?['op_id']))) {
+      if (_pendingRemoval(previous, records, removed) case (
+        id: final canonical,
+        generation: final generation,
+      )) {
         final operation = buildFavoriteRemoval(
           videoId: canonical,
           generation: generation,

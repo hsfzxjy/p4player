@@ -17,6 +17,8 @@ import 'recovery_card_codec.dart';
 import 'sync_engine.dart';
 import 'sync_records.dart';
 
+enum ServerSyncStatus { unbound, pending, syncing, synced, error }
+
 class ServerSearchPage {
   const ServerSearchPage(this.hits, this.cursor, this.replica);
   final List<RemoteFavorite> hits;
@@ -45,6 +47,8 @@ class ServerConnection extends ChangeNotifier {
   bool loading = true, busy = false, _disposed = false;
   String? message;
   bool hasError = false;
+  bool _syncing = false, _lastSyncFailed = false;
+  bool? _localChanges;
   DateTime? lastSynced;
   WireObject? _replicaGrant;
 
@@ -55,6 +59,19 @@ class ServerConnection extends ChangeNotifier {
   Uri? get origin => hasProfile ? session.origin : null;
   int get pending => _favorites?.engine.pending.length ?? 0;
   int get rejected => _favorites?.engine.rejected.length ?? 0;
+  ServerSyncStatus get syncStatus {
+    if (loading || _syncing) return ServerSyncStatus.syncing;
+    if (!hasProfile) return ServerSyncStatus.unbound;
+    final sync = _favorites;
+    if (sync == null || !connected || _lastSyncFailed || rejected > 0) {
+      return ServerSyncStatus.error;
+    }
+    final hasChanges =
+        pending > 0 ||
+        (_localChanges ??= sync.hasLocalChanges(favorites.allItems));
+    return hasChanges ? ServerSyncStatus.pending : ServerSyncStatus.synced;
+  }
+
   List<VideoRecord> get items =>
       _favorites?.visible(favorites.allItems) ??
       (loading || hasProfile ? const [] : favorites.items);
@@ -95,6 +112,7 @@ class ServerConnection extends ChangeNotifier {
   }
 
   void _changed() {
+    _localChanges = null;
     _playbackFavorites = null;
     _privatePlaybackFavorites = null;
     if (!_disposed) notifyListeners();
@@ -124,6 +142,7 @@ class ServerConnection extends ChangeNotifier {
     final current = session.profile;
     if (current == null) return;
     final scope = current.cacheScope;
+    _lastSyncFailed = false;
     _favorites = null;
     _replicaGrant = null;
     lastSynced = null;
@@ -155,10 +174,11 @@ class ServerConnection extends ChangeNotifier {
     }
   }
 
-  Future<bool> _run(Future<void> Function() task) async {
+  Future<bool> _run(Future<void> Function() task, {bool isSync = false}) async {
     await ready;
     if (busy || _disposed) return false;
     busy = true;
+    _syncing = isSync;
     hasError = false;
     message = null;
     _changed();
@@ -170,6 +190,8 @@ class ServerConnection extends ChangeNotifier {
       message = describeServerError(error);
       return false;
     } finally {
+      if (isSync) _lastSyncFailed = hasError;
+      _syncing = false;
       busy = false;
       _changed();
     }
@@ -272,7 +294,7 @@ class ServerConnection extends ChangeNotifier {
         ? 'Synced. $skipped favorites have no shareable playback link and stayed on this device.'
         : 'Favorites synced.';
     hasError = sync.engine.rejected.isNotEmpty;
-  });
+  }, isSync: true);
 
   String? favoriteIdForPlayback({
     required String source,

@@ -29,6 +29,7 @@ class WorkspaceAddressBar extends StatefulWidget {
     this.onRefresh,
     this.onPlayHere,
     this.videoCount,
+    this.syncButton,
   });
 
   final Uri address;
@@ -41,6 +42,7 @@ class WorkspaceAddressBar extends StatefulWidget {
   final VoidCallback onOpenFile, onHome, onSettings, onFavorites, onHistory;
   final VoidCallback? onBack, onForward, onRefresh, onPlayHere;
   final int? videoCount;
+  final Widget? syncButton;
 
   @override
   State<WorkspaceAddressBar> createState() => _WorkspaceAddressBarState();
@@ -447,6 +449,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                 ),
               ),
             ],
+            ?widget.syncButton,
             const SizedBox(width: 4),
             if (widget.mobile)
               workspaceIcon(
