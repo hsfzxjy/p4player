@@ -53,7 +53,8 @@ class PlaybackView extends StatefulWidget {
   final bool hasSource, opening, full, inline, locked, favorite, active;
   final Future<void> Function()? onToggleLock;
   final VoidCallback onFullscreen;
-  final VoidCallback? onFavorite, onSavePrivate;
+  final Future<String?> Function()? onFavorite;
+  final VoidCallback? onSavePrivate;
   final ValueChanged<bool>? onPlaybackIntent;
 
   @override
@@ -290,11 +291,14 @@ class _PlaybackViewState extends State<PlaybackView> {
     }
   }
 
-  void notify(String text) {
+  void notify(
+    String text, {
+    Duration duration = const Duration(milliseconds: 850),
+  }) {
     if (!mounted) return;
     hintTimer?.cancel();
     setState(() => hint = text);
-    hintTimer = Timer(const Duration(milliseconds: 850), () {
+    hintTimer = Timer(duration, () {
       if (mounted) setState(() => hint = null);
     });
   }
@@ -626,7 +630,14 @@ class _PlaybackViewState extends State<PlaybackView> {
               favorite: widget.favorite,
               full: widget.full,
               onAction: invoke,
-              onFavorite: widget.onFavorite,
+              onFavorite: widget.onFavorite == null
+                  ? null
+                  : () async {
+                      final feedback = await widget.onFavorite!();
+                      if (feedback != null && mounted && widget.active) {
+                        notify(feedback, duration: const Duration(seconds: 4));
+                      }
+                    },
               onSavePrivate: widget.onSavePrivate,
               onRate: (value) => rateTo(value),
               onPreview: (value) => setState(() => preview = value),

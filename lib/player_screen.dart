@@ -616,11 +616,14 @@ class PagePlaybackState extends State<PagePlayback> {
     );
   }
 
-  Future<void> _toggleFavorite({bool asPrivate = false}) async {
+  Future<String?> _toggleFavorite({bool asPrivate = false}) async {
     final source = _source;
     final player = _player;
     final store = widget.favorites;
-    if (source == null || player == null) return;
+    if (source == null || player == null) return null;
+    if (!asPrivate && store.isPrivateFavorite(source)) {
+      return 'Not added to ordinary favorites. Manage visibility in Private favorites.';
+    }
     final connection = widget.serverConnection;
     if (_remoteFavoriteId(source, player) case final id?) {
       if (asPrivate) {
@@ -631,7 +634,7 @@ class PagePlaybackState extends State<PagePlayback> {
       } else {
         await connection!.removePlaybackFavorite(id, source);
       }
-      return;
+      return null;
     }
     if (store.contains(source)) {
       if (asPrivate) {
@@ -644,7 +647,7 @@ class PagePlaybackState extends State<PagePlayback> {
       } else {
         setState(() => store.remove(source));
       }
-      return;
+      return null;
     }
     final state = player.state;
     final details = VideoDetails(
@@ -672,6 +675,7 @@ class PagePlaybackState extends State<PagePlayback> {
     );
     final file = bytes == null ? null : await store.saveThumbnail(bytes);
     if (file != null) store.completeThumbnail(record, file);
+    return null;
   }
 
   void _onEngineError(Player player) {
@@ -867,11 +871,11 @@ class PagePlaybackState extends State<PagePlayback> {
           : (play) => _wantsPlay = play,
       onSavePrivate:
           widget.showFavoriteControl && widget.serverConnection?.busy != true
-          ? () => unawaited(_toggleFavorite(asPrivate: true))
+          ? () async {
+              await _toggleFavorite(asPrivate: true);
+            }
           : null,
-      onFavorite: widget.showFavoriteControl
-          ? () => unawaited(_toggleFavorite())
-          : null,
+      onFavorite: widget.showFavoriteControl ? _toggleFavorite : null,
     );
   }
 

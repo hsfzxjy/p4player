@@ -60,6 +60,7 @@ class FavoriteStore extends ChangeNotifier {
       _items.values.where((v) => v.isPrivate).toList(growable: false);
   List<VideoRecord> get allItems => _items.values.toList(growable: false);
   bool contains(String? source) => _items[source]?.isPrivate == false;
+  bool isPrivateFavorite(String source) => _items[source]?.isPrivate == true;
 
   void setPrivate(String source, bool isPrivate) {
     final current = _items[source];
