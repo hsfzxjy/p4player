@@ -57,6 +57,7 @@ void main() {
         origin: origin,
         deviceId: 'fixture-device',
         deviceSeed: 'fixture-only',
+        ownerSeed: 'fixture-owner',
         charter: {'tenant_id': tenant, 'library_id': 'fixture-library'},
         delegations: const [],
         federation: {
@@ -119,7 +120,36 @@ void main() {
       expect(find.byType(TenantIdenticon), findsOneWidget);
       expect(find.text(tenant), findsOneWidget);
 
+      final export = find.byKey(const ValueKey('server-export-recovery-card'));
+      expect(export, findsOneWidget);
+      await tester.ensureVisible(export);
+      await tester.tap(export);
+      await tester.pumpAndSettle();
+      expect(find.byType(ContentDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('recovery-password')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      final fresh = ServerConnection(
+        favorites,
+        storage: MemoryConnectionStorage(),
+      );
+      await fresh.ready;
+      await tester.pumpWidget(
+        FluentApp(
+          home: SettingsPage(settings: settings, connection: fresh),
+        ),
+      );
+      final restore = find.byKey(const ValueKey('server-import-recovery-card'));
+      expect(restore, findsOneWidget);
+      expect(export, findsNothing);
+      await tester.ensureVisible(restore);
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+      expect(find.text('Choose PNG'), findsOneWidget);
+
       await tester.pumpWidget(const SizedBox.shrink());
+      fresh.dispose();
       server.dispose();
       favorites.dispose();
       settings.dispose();

@@ -3,8 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/server_connection/connection_protocol.dart';
+import 'package:p4player/server_connection/connection_session.dart';
+import 'package:p4player/server_connection/connection_storage.dart';
 import 'package:p4player/server_connection/connection_successor.dart';
 import 'package:p4player/server_connection/connection_wire.dart';
+import 'package:p4player/server_connection/recovery_card.dart';
 
 const _date = '2030-01-01T00:00:00Z';
 final _origin = Uri.parse('https://example.test');
@@ -192,6 +195,10 @@ class _TestPeer implements ConnectionTransport {
           challenge,
         );
         return _device(device);
+      case '/v1/federation/discover':
+        expect(body['tenant_id'], charter['tenant_id']);
+        expect(body['library_id'], charter['library_id']);
+        return {'federation': federation};
       case '/v1/devices/pairing-invite':
         final value = objectOf(body['body']);
         final m = objectOf(federation['manifest']);
@@ -277,6 +284,57 @@ Future<ConnectionEnrollment> _bootstrap(
 );
 
 void main() {
+  test(
+    'recovery replays a lost claim without replacing the old device',
+    () async {
+      final peer = await _TestPeer.create();
+      final api = ConnectionProtocol(
+        transport: peer,
+        clock: () => DateTime.parse(_date),
+      );
+      final owner = ConnectionSession(api, MemoryConnectionStorage());
+      await owner.create(_origin, _seed(3));
+      final previous = owner.profile!;
+      final card = await RecoveryCard.fromProfile(previous, api);
+      expect(
+        card.encode().keys,
+        isNot(contains(anyOf('genesis_seed', 'device_seed', 'device_id'))),
+      );
+
+      final clean = MemoryConnectionStorage();
+      final receiving = ConnectionSession(api, clean);
+      final requests = peer.paths.length;
+      await expectLater(
+        RecoveryCard.decode({...card.encode(), 'owner_seed': _seed(6)}, api),
+        throwsFormatException,
+      );
+      expect(peer.paths.length, requests);
+      peer.failClaimAfterCommit = true;
+      await expectLater(
+        receiving.recover(card),
+        throwsA(isA<ConnectionProtocolException>()),
+      );
+      expect(receiving.profile, isNull);
+      final newId = peer.deviceKeys.keys.singleWhere(
+        (id) => id != previous.deviceId,
+      );
+      final restarted = ConnectionSession(api, clean);
+      await restarted.restore();
+      await restarted.recover(card);
+      expect(restarted.profile!.deviceId, newId);
+      expect(restarted.profile!.tenant, previous.tenant);
+      expect(restarted.profile!.library, previous.library);
+      expect(restarted.profile!.ownerSeed, previous.ownerSeed);
+      expect(restarted.profile!.genesisSeed, isNull);
+      expect(
+        peer.paths.where((path) => path == '/v1/devices/pairing-invite'),
+        hasLength(1),
+      );
+      expect(peer.deviceKeys.keys, unorderedEquals([previous.deviceId, newId]));
+      expect(peer.paths.where((path) => path.contains('revoke')), isEmpty);
+    },
+  );
+
   test(
     'published signatures validate from Dart without normalizing the payload',
     () async {

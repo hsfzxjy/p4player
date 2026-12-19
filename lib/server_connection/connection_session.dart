@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'connection_profile.dart';
 import 'connection_protocol.dart';
 import 'connection_storage.dart';
+import 'recovery_card.dart';
 import 'connection_wire.dart' show canonicalJson;
 
 /// Owns the persisted trust anchor; no access token is written to disk.
@@ -63,6 +64,7 @@ class ConnectionSession {
     Uri origin,
     String invite, {
     required bool create,
+    WireObject extra = const {},
   }) async {
     if (create && profile != null) {
       throw StateError('A server profile is already saved.');
@@ -79,6 +81,7 @@ class ConnectionSession {
       return old;
     }
     final value = <String, Object?>{
+      ...extra,
       'key': key,
       'create': create,
       'claim_id': ConnectionProtocol.newId(),
@@ -128,7 +131,67 @@ class ConnectionSession {
     );
   }
 
-  Future<void> pair(DevicePairingCode code) async {
+  Future<void> pair(DevicePairingCode code) => _pair(code);
+
+  Future<void> recover(RecoveryCard card) async {
+    if (profile != null) {
+      throw StateError(
+        'Recovery requires a device without a saved connection.',
+      );
+    }
+    await card.verify(protocol);
+    final current = await card.discover(protocol);
+    final manifestId = await ConnectionTrust.digest(
+      'manifest',
+      requireConnectionObject(current.federation['manifest']),
+    );
+    final pending = _attempt;
+    final deadline = DateTime.tryParse(
+      pending?['recovery_expires_at'] as String? ?? '',
+    );
+    final reusing =
+        pending?['recovery_manifest'] == manifestId &&
+        pending?['recovery_owner_version'] == current.ownerKeyVersion &&
+        pending?['recovery_invitation'] is String &&
+        (pending?['claim'] != null ||
+            (deadline?.isAfter(DateTime.now().toUtc()) ?? false));
+    final invitation = reusing
+        ? pending!['recovery_invitation']! as String
+        : await protocol.createPairingInvite(
+            origin: current.origin,
+            federation: current.federation,
+            ownerSeed: current.ownerSeed,
+            keyVersion: current.ownerKeyVersion,
+          );
+    await _pair(
+      DevicePairingCode(
+        current.origin,
+        invitation,
+        current.charter,
+        current.delegations,
+        current.federation,
+        current.history,
+      ),
+      recovery: current,
+      extra: {
+        'recovery_manifest': manifestId,
+        'recovery_owner_version': current.ownerKeyVersion,
+        'recovery_invitation': invitation,
+        'recovery_expires_at': reusing
+            ? pending!['recovery_expires_at']
+            : DateTime.now()
+                  .toUtc()
+                  .add(const Duration(minutes: 13))
+                  .toIso8601String(),
+      },
+    );
+  }
+
+  Future<void> _pair(
+    DevicePairingCode code, {
+    RecoveryCard? recovery,
+    WireObject extra = const {},
+  }) async {
     final prior = profile;
     if (prior != null) {
       final current = canonicalJson(prior.manifest);
@@ -141,7 +204,12 @@ class ConnectionSession {
         throw const ConnectionProtocolException('unpinned_server');
       }
     }
-    final draft = await _prepare(code.origin, code.invitation, create: false);
+    final draft = await _prepare(
+      code.origin,
+      code.invitation,
+      create: false,
+      extra: extra,
+    );
     final deviceId = draft['device_id']! as String;
     final deviceSeed = draft['device_seed']! as String;
     final enrollment = await protocol.pairDevice(
@@ -166,7 +234,7 @@ class ConnectionSession {
         delegations: enrollment.ownerDelegations,
         federation: enrollment.federation,
         history: code.history,
-        ownerSeed: prior?.ownerSeed,
+        ownerSeed: recovery?.ownerSeed ?? prior?.ownerSeed,
         genesisSeed: prior?.genesisSeed,
         previousScopes: prior == null
             ? const []
@@ -214,11 +282,15 @@ class ConnectionSession {
     if (!available || current?.ownerSeed == null) {
       throw StateError('The library owner is required.');
     }
+    final (_, version, _) = await ConnectionTrust.ownership(
+      current!.charter,
+      current.delegations,
+    );
     final invitation = await protocol.createPairingInvite(
       origin: origin,
-      federation: current!.federation,
+      federation: current.federation,
       ownerSeed: current.ownerSeed!,
-      keyVersion: '1',
+      keyVersion: version,
     );
     return DevicePairingCode(
       origin,

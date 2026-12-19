@@ -30,6 +30,28 @@ Run the Windows test first against the same fixture for the cross-platform asser
 
 The ADB reverse keeps the same signed HTTPS origin on both platforms. The fixture CA is trusted only by the injected test HTTP client; normal certificate and hostname verification remain enabled. No certificate is installed into Windows, Android, or the production app. All seeded records are synthetic, and the test storage is disposable.
 
+## Encrypted recovery card against a VPS
+
+Use a fresh disposable native VPS fixture as above. Each platform consumes
+its own operator invitation. Run on Windows:
+
+```powershell
+flutter test integration_test/recovery_card_test.dart -d windows --dart-define-from-file=_private/vps-native-run/windows.json
+```
+
+For Android, set up the emulator ADB reverse for that same fixture port,
+then run:
+
+```powershell
+flutter test integration_test/recovery_card_test.dart -d emulator-5580 --dart-define-from-file=_private/vps-native-run/android.json
+```
+
+The test exports a real encrypted PNG, verifies that unlocking (including
+a wrong passphrase) makes no network request, and restores a fresh device
+into the same library. Both devices must still be able to query the
+original data, and the recovered owner must be able to mint a new pairing
+invite. No real card, password, or deployment is required.
+
 ## Android camera pairing
 
 For the real camera path, start a fresh disposable fixture as above, then

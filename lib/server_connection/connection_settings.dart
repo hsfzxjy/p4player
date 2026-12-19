@@ -7,6 +7,7 @@ import '../app_theme.dart';
 import 'pairing_qr.dart';
 import 'pairing_qr_image.dart';
 import 'pairing_qr_scanner.dart';
+import 'recovery_card_dialogs.dart';
 import 'server_connection.dart';
 import 'tenant_identicon.dart';
 
@@ -184,6 +185,21 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             ),
             const SizedBox(height: 6),
             pairingActions(server, repairing: false),
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Button(
+                key: const ValueKey('server-import-recovery-card'),
+                onPressed: server.busy
+                    ? null
+                    : () => showRecoveryCardDialog(
+                        context,
+                        server,
+                        export: false,
+                      ),
+                child: const Text('Restore recovery card'),
+              ),
+            ),
           ] else ...[
             Text(
               server.connected
@@ -234,6 +250,18 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                     key: const ValueKey('server-copy-pairing'),
                     onPressed: server.busy ? null : shareCode,
                     child: const Text('Pair another device'),
+                  ),
+                if (server.isOwner)
+                  Button(
+                    key: const ValueKey('server-export-recovery-card'),
+                    onPressed: server.busy
+                        ? null
+                        : () => showRecoveryCardDialog(
+                            context,
+                            server,
+                            export: true,
+                          ),
+                    child: const Text('Export recovery card'),
                   ),
               ],
             ),

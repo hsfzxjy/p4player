@@ -9,8 +9,11 @@ import 'connection_profile.dart';
 import 'connection_protocol.dart';
 import 'connection_session.dart';
 import 'connection_storage.dart';
+import 'connection_wire.dart' show canonicalJson;
 import 'favorite_playback_identity.dart';
 import 'favorite_sync.dart';
+import 'recovery_card.dart';
+import 'recovery_card_codec.dart';
 import 'sync_engine.dart';
 import 'sync_records.dart';
 
@@ -157,6 +160,49 @@ class ServerConnection extends ChangeNotifier {
     });
     return code;
   }
+
+  Future<Uint8List?> exportRecoveryCard(Uint8List png, String password) async {
+    Uint8List? bytes;
+    await _run(() async {
+      final profile = session.profile;
+      if (profile == null) throw StateError('No saved library.');
+      if (password.runes.length < 12 || password.trim().isEmpty) {
+        throw const ConnectionProtocolException('recovery_password_too_short');
+      }
+      final card = await RecoveryCard.fromProfile(profile, session.protocol);
+      final sealed = await RecoveryCardCodec.seal(png, card.encode(), password);
+      final opened = await RecoveryCardCodec.open(sealed, password);
+      if (canonicalJson(opened) != canonicalJson(card.encode())) {
+        throw const ConnectionProtocolException('recovery_card_invalid');
+      }
+      bytes = sealed;
+    });
+    return bytes;
+  }
+
+  Future<RecoveryCard?> readRecoveryCard(Uint8List png, String password) async {
+    RecoveryCard? card;
+    await _run(() async {
+      try {
+        card = await RecoveryCard.decode(
+          await RecoveryCardCodec.open(png, password),
+          session.protocol,
+        );
+      } on FormatException {
+        throw const ConnectionProtocolException('recovery_card_invalid');
+      }
+    });
+    return card;
+  }
+
+  Future<bool> restoreRecoveryCard(RecoveryCard card) => _run(() async {
+    if (session.profile != null) {
+      throw const ConnectionProtocolException('recovery_profile_exists');
+    }
+    await session.recover(card);
+    await _openCache();
+    message = 'Library recovered. Existing devices were not removed.';
+  });
 
   Future<bool> sync() => _run(() async {
     final sync = _favorites;
@@ -334,6 +380,12 @@ class ServerConnection extends ChangeNotifier {
 String describeServerError(Object error) {
   if (error is ConnectionProtocolException) {
     return switch (error.code) {
+      'recovery_password_too_short' =>
+        'Use a recovery password with at least 12 characters.',
+      'recovery_card_invalid' => 'Could not open this recovery card. Check the password and use the original PNG file.',
+      'recovery_profile_exists' =>
+        'Restore on an installation without a saved server connection.',
+      'recovery_topology_unavailable' => 'Could not verify the current library from this card. Try a newer recovery card.',
       'invalid_https_origin' =>
         'Enter the server’s HTTPS origin without a path.',
       'tls_validation_failed' =>

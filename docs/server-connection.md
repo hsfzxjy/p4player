@@ -35,6 +35,29 @@ avatar is generated on-device using a fixed SHA-256-based algorithm. It
 looks the same on every device for the same ID; compare the full ID when
 the distinction matters.
 
+## Recover on a new device
+
+In **Settings → Server connection** on an owner device, export a **recovery
+card**, then keep the original PNG and its recovery password separately.
+The PNG contains an encrypted copy of the owner's current seed and the
+signed public records needed to verify the library. It does not contain
+device keys, the genesis seed, invitations, access tokens, favorites or a
+database backup. The app verifies the encrypted file before offering it
+for saving.
+
+On a device without a saved server connection, choose **Restore recovery card**, select the original PNG, and enter its password. Check the tenant ID
+and server address before confirming. The app only then contacts a previously
+trusted server and checks its signed topology. Once verified, the restored
+owner key authorizes a new device pairing without copying any old device
+identity. Existing devices are not removed or revoked.
+
+Save or transfer the original as a **file**. A screenshot or a re-encoded
+image may look identical but does not contain the encrypted recovery data.
+Refresh the card after topology or owner key changes. If no server pinned
+by the card is reachable, or its signed history cannot verify the current
+topology, recovery stops rather than trusting a replacement address. The
+card cannot restore lost server storage or a lost password.
+
 ## Search and sync
 
 - **Favorites → Search server** looks up server matches without a preliminary
