@@ -9,10 +9,15 @@ Check Git status and recent commits before editing.
 - **Keep the interface quiet and stable.** Make common actions easy to find without crowding the content. Temporary feedback should never shift the content or move the controls a user is about to touch.
 - **Keep behavior consistent, adapt the interaction.** Windows and Android should offer the same capabilities and predictable outcomes, with controls that suit mouse, keyboard, or touch. Make frequent actions immediate, choose sensible defaults, and let users tune the controls and motion that affect how playback feels.
 
+## Documentation
+
+- Write the root README for users. Keep the centered logo, product name, and license notice. Lead with what P4Player does, why it exists, and a few distinctive benefits. No emoji, feature dump, screenshots for now, or step-by-step tutorials. Leave installation as a TODO until instructions are ready.
+- Put durable, public-facing content in `docs/` and link to it from the documentation index. Keep usage guides, build and deployment instructions, and technical references separate. Keep implementation details next to the relevant component when they already have a maintained home. Update the relevant guide or reference with behavior changes rather than duplicating it in the root README.
+- Keep this root `AGENTS.md` tracked and concise. Put agent working notes, plans, progress records, and handoffs under `_private/`, not in public documentation.
+
 ## Tracking
 
 - Write all project documentation, logs, records, and commit messages in English.
-- Keep this root `AGENTS.md` tracked. Put all other agent-authored working documents, design notes, plans, logs, progress records, and handoff notes under the root `_private/` directory. This does not apply to tracked project documentation such as the root README, the license, or the web video takeover reference.
 - Ensure `/_private/` is in the local `.git/info/exclude` before writing or staging work. This setting is not copied to new checkouts; restore it there before creating local records. Do not put this rule in a tracked `.gitignore`, force-add private files, or commit them. Review the staged paths before every commit.
 - Preserve the repository's SHA-256 Git object format and AGPL-3.0-only license.
 
