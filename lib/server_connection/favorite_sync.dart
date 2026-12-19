@@ -16,10 +16,12 @@ VideoRecord serverCard(
   String title, {
   VideoDetails? details,
   Uri? page,
+  bool isPrivate = false,
 }) => VideoRecord(
   'p4p://server-video/$id',
   title,
   page: page,
+  isPrivate: isPrivate,
   details: details ?? const VideoDetails(),
 );
 
@@ -45,6 +47,8 @@ class FavoriteSync {
       sha256.convert(utf8.encode(source)).toString();
 
   Map<String, WireObject> get _ledger => _maps(engine.metadata['favorites']);
+  Map<String, WireObject> get _moves =>
+      _maps(engine.metadata['visibility_moves']);
   Map<String, WireObject> get _removals => _maps(engine.metadata['removals']);
 
   Map<String, WireObject> _maps(Object? raw) => raw is! Map
@@ -52,11 +56,26 @@ class FavoriteSync {
       : requireConnectionObject(raw)
             .map((key, value) => MapEntry(key, requireConnectionObject(value)));
 
-  List<VideoRecord> visible(List<VideoRecord> local) {
+  bool isPrivateForId(String id) {
+    final raw = _get(engine.records, id);
+    final canonical = raw?['video_id'] as String? ?? id;
+    final moves = _moves;
+    return raw?['visibility'] == 'private' ||
+        moves.containsKey(id) ||
+        moves.containsKey(canonical) ||
+        ((raw?['aliases'] as List? ?? const []).any(moves.containsKey));
+  }
+
+  List<VideoRecord> visible(List<VideoRecord> local, {bool private = false}) {
     final records = engine.records;
     final ledger = _ledger;
     final removed = _removals;
     final rejected = engine.rejected;
+    final moves = _moves;
+    bool hidden(WireObject value) =>
+        value['visibility'] == 'private' ||
+        moves.containsKey(value['video_id']) ||
+        (value['aliases'] as List? ?? const []).any(moves.containsKey);
     final aliases = <String, WireObject>{};
     final media = <String, String>{};
     for (final record in records.values) {
@@ -77,29 +96,29 @@ class FavoriteSync {
     final display = <VideoRecord>[];
     for (final video in local) {
       final entry = ledger[localKey(video.source)];
-      final id = entry?['video_id'];
-      if (id is String) {
-        final remote = records[id] ?? aliases[id];
-        if (remote != null) {
-          matched.add(remote['video_id']! as String);
-          if (entry?['synced'] == true &&
-              remote['favorite_generation'] == null &&
-              entry?['fingerprint'] == favoriteSyncFingerprint(video)) {
-            // Keep the original local copy/thumbnail without showing a
-            // confirmed remote removal as a live favorite.
-            continue;
-          }
+      final initial = entry?['video_id'];
+      final directId = media[favoriteSyncDirectIdentity(video)];
+      final remote =
+          (initial is String ? records[initial] ?? aliases[initial] : null) ??
+          records[directId];
+      if (remote != null) {
+        matched.add(remote['video_id']! as String);
+        if (entry?['synced'] == true &&
+            remote['favorite_generation'] == null &&
+            entry?['fingerprint'] == favoriteSyncFingerprint(video)) {
+          continue;
         }
       }
-      final direct = favoriteSyncDirectIdentity(video);
-      if (media[direct] case final canonical?) {
-        matched.add(canonical);
-      }
-      display.add(video);
+      final concealed =
+          (remote != null && hidden(remote)) ||
+          moves.containsKey(initial) ||
+          video.isPrivate;
+      if (concealed == private) display.add(video.withPrivacy(concealed));
     }
     for (final video in records.values) {
       final record = RemoteFavorite.tryParse(video);
       if (record == null ||
+          hidden(video) != private ||
           record.favoriteGeneration == null ||
           matched.contains(record.videoId) ||
           (removed[record.videoId]?['generation'] ==
@@ -113,6 +132,7 @@ class FavoriteSync {
           record.title,
           details: record.details,
           page: record.sourcePage,
+          isPrivate: private,
         ),
       );
     }
@@ -139,7 +159,14 @@ class FavoriteSync {
     final remoteId = serverVideoId(video.source);
     if (remoteId != null) return remoteId;
     final id = _ledger[localKey(video.source)]?['video_id'];
-    return id is String ? cached(id)?.videoId ?? id : null;
+    if (id is String) return cached(id)?.videoId ?? id;
+    final locator = favoriteSyncDirectIdentity(video);
+    return locator == null
+        ? null
+        : engine.records.values
+                  .where((v) => _directMatch(v, locator))
+                  .firstOrNull?['video_id']
+              as String?;
   }
 
   RemoteFavorite? cached(String id) =>
@@ -148,10 +175,17 @@ class FavoriteSync {
   Iterable<RemoteFavorite> activePlaybackRecords() sync* {
     final removed = _removals;
     final rejected = engine.rejected;
+    final moves = _moves;
     for (final value in engine.records.values) {
       final record = RemoteFavorite.tryParse(value);
       final generation = record?.favoriteGeneration;
-      if (record == null || generation == null) continue;
+      if (record == null ||
+          generation == null ||
+          record.isPrivate ||
+          moves.containsKey(record.videoId) ||
+          record.aliases.any(moves.containsKey)) {
+        continue;
+      }
       final removal = removed[record.videoId];
       if (removal?['generation'] == generation &&
           !rejected.containsKey(removal?['op_id'])) {
@@ -166,6 +200,7 @@ class FavoriteSync {
     final ledger = _ledger;
     final tombstones = engine.favoriteTombstones;
     final removed = _removals;
+    final moves = _moves;
     final sourceKeys = {for (final item in local) localKey(item.source)};
     final operations = <WireObject>[];
     var skipped = 0;
@@ -214,6 +249,18 @@ class FavoriteSync {
       );
       if (next.isEmpty) continue;
       operations.addAll(next);
+      if (previous == null &&
+          video.isPrivate &&
+          existing?['visibility'] != 'private' &&
+          existing != null) {
+        final move = buildFavoriteVisibility(
+          videoId: id,
+          isPrivate: true,
+          newId: ConnectionProtocol.newId,
+        );
+        operations.add(move);
+        moves[id] = {'op_id': move['op_id']};
+      }
       final addOp = next
           .where((op) => op['kind'] == 'favorite.add')
           .firstOrNull;
@@ -258,12 +305,38 @@ class FavoriteSync {
       ...engine.metadata,
       'favorites': ledger,
       'removals': removed,
+      'visibility_moves': moves,
     };
     if (operations.isNotEmpty ||
         jsonEncode(metadata) != jsonEncode(engine.metadata)) {
       await engine.enqueueAll(operations, metadata: metadata);
     }
     return skipped;
+  }
+
+  Future<void> stageVisibility(String id, bool isPrivate) async {
+    final operation = buildFavoriteVisibility(
+      videoId: id,
+      isPrivate: isPrivate,
+      newId: ConnectionProtocol.newId,
+    );
+    final moves = _moves;
+    moves[id] = {'op_id': operation['op_id']};
+    await engine.enqueueAll(
+      [operation],
+      metadata: {...engine.metadata, 'visibility_moves': moves},
+    );
+  }
+
+  bool currentVisibility(VideoRecord video) {
+    final id = serverIdForCard(video);
+    if (id == null) return video.isPrivate;
+    if (isPrivateForId(id)) return true;
+    final remote = cached(id);
+    if (remote == null || _ledger[localKey(video.source)]?['synced'] != true) {
+      return video.isPrivate;
+    }
+    return remote.isPrivate;
   }
 
   Future<void> stageRemoteRemoval(String id) async {
@@ -330,13 +403,22 @@ class FavoriteSync {
       removed.remove(id);
       changed = true;
     }
-    if (changed) {
+    final moves = _moves;
+    final inFlight = engine.pending.map((op) => op['op_id']).toSet();
+    final count = moves.length;
+    moves.removeWhere(
+      (_, move) =>
+          !inFlight.contains(move['op_id']) &&
+          !rejected.containsKey(move['op_id']),
+    );
+    if (changed || count != moves.length) {
       await engine.enqueueAll(
         [],
         metadata: {
           ...engine.metadata,
           'favorites': ledger,
           'removals': removed,
+          'visibility_moves': moves,
         },
       );
     }

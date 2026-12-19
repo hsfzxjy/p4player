@@ -431,7 +431,14 @@ bool _more(WireObject object) {
 }
 
 const _payloadKeys = {
-  'video.upsert': {'title', 'page_url', 'duration_ms', 'resolution'},
+  'video.upsert': {
+    'title',
+    'page_url',
+    'duration_ms',
+    'resolution',
+    'visibility',
+  },
+  'video.visibility.set': {'visibility'},
   'video.merge': {'target_id'},
   'title.set': {'revision'},
   'context.add': {'passage_id', 'text', 'origin'},
@@ -504,6 +511,12 @@ WireObject _video(Object? value) {
   _list(video['contexts']);
   if (video.containsKey('favorite_generation')) {
     _id(video['favorite_generation']);
+  }
+  if (video.containsKey('visibility')) {
+    _require(
+      const {'ordinary', 'private'}.contains(video['visibility']),
+      'Invalid video visibility',
+    );
   }
   _checkMetadata(video);
   return video;

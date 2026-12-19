@@ -18,6 +18,150 @@ WireObject record({String? generation}) => {
 };
 
 void main() {
+  test('an applied move stays hidden across failed pull and restart', () async {
+    WireObject? saved;
+    final blank = SyncEngine(call: (_, _) async => {}, save: (_) async {});
+    final state = blank.state..['records'] = {id: record(generation: 'g1')};
+    final before = FavoriteSync(
+      SyncEngine(
+        initialState: state,
+        save: (value) async {
+          saved = value;
+        },
+        call: (route, body) async {
+          if (route.endsWith('/pull'))
+            throw const SyncRemoteException('timeout');
+          final op = ((body['operations'] as List).single as WireObject);
+          return {
+            'high_water_mark': '1',
+            'receipts': [
+              {
+                'op_id': op['op_id'],
+                'status': 'applied',
+                'commit_seq': '1',
+                'canonical_video_id': id,
+              },
+            ],
+          };
+        },
+      ),
+    );
+    await before.stageVisibility(id, true);
+    await expectLater(
+      before.engine.sync(),
+      throwsA(isA<SyncRemoteException>()),
+    );
+    expect(before.engine.pending, isEmpty);
+    final after = FavoriteSync(
+      SyncEngine(
+        initialState: saved,
+        save: (_) async {},
+        call: (_, _) async => {
+          'high_water_mark': '1',
+          'changes': [
+            {
+              'kind': 'video.upsert',
+              'commit_seq': '1',
+              'video': {...record(generation: 'g1'), 'visibility': 'private'},
+            },
+          ],
+          'next_cursor': 'cursor',
+          'has_more': false,
+        },
+      ),
+    );
+    expect(after.visible([]), isEmpty);
+    await after.engine.sync();
+    await after.reconcile();
+    expect(after.visible([]), isEmpty);
+    expect(after.engine.metadata['visibility_moves'], isEmpty);
+    expect(after.visible([], private: true), hasLength(1));
+  });
+
+  test('private scope excludes remote and matching local cards from ordinary playback', () {
+    final local = VideoRecord(source, 'Local copy');
+    final blank = SyncEngine(call: (_, _) async => {}, save: (_) async {});
+    final state = blank.state
+      ..['records'] = {
+        id: {
+          ...record(generation: 'g1'),
+          'visibility': 'private',
+          'playback_sources': [
+            {'kind': 'direct_media', 'url': source},
+          ],
+        },
+      };
+    final sync = FavoriteSync(
+      SyncEngine(
+        call: (_, _) async => {},
+        save: (_) async {},
+        initialState: state,
+      ),
+    );
+    expect(sync.visible([local]), isEmpty);
+    expect(sync.activePlaybackRecords(), isEmpty);
+    expect(sync.visible([local], private: true).single.isPrivate, isTrue);
+    expect(
+      sync.visible([], private: true).single.source,
+      'p4p://server-video/$id',
+    );
+  });
+
+  test(
+    'visibility edit persists through restart and is hidden until pull',
+    () async {
+      WireObject? saved;
+      final blank = SyncEngine(call: (_, _) async => {}, save: (_) async {});
+      final state = blank.state..['records'] = {id: record(generation: 'g1')};
+      final before = FavoriteSync(
+        SyncEngine(
+          call: (_, _) async => {},
+          save: (value) async {
+            saved = value;
+          },
+          initialState: state,
+        ),
+      );
+      await before.stageVisibility(id, true);
+      expect(before.visible([]), isEmpty);
+      final after = FavoriteSync(
+        SyncEngine(
+          call: (_, _) async => {},
+          save: (_) async {},
+          initialState: saved,
+        ),
+      );
+      expect(after.visible([]), isEmpty);
+      expect(after.visible([], private: true).single.isPrivate, isTrue);
+      expect(after.engine.pending.single['kind'], 'video.visibility.set');
+      expect(after.engine.pending.single['payload'], {'visibility': 'private'});
+    },
+  );
+
+  test(
+    'private drafts set the creation visibility and can stay local',
+    () async {
+      final local = VideoRecord(source, 'Private clip', isPrivate: true);
+      final engine = SyncEngine(call: (_, _) async => {}, save: (_) async {});
+      final sync = FavoriteSync(engine);
+      final unshareable = VideoRecord(
+        'file:///local.mp4',
+        'Private offline clip',
+        isPrivate: true,
+      );
+      expect(await sync.stageLocal([local, unshareable]), 1);
+      expect(
+        engine.pending.first['payload'],
+        containsPair('visibility', 'private'),
+      );
+      expect(sync.visible([local, unshareable]), isEmpty);
+      expect(sync.visible([local, unshareable], private: true), [
+        local,
+        unshareable,
+      ]);
+    },
+  );
+
   test('local Boolean search retains single and supplementary Han terms', () {
     final a = VideoRecord(
       source,

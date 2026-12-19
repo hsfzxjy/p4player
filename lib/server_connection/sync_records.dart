@@ -467,7 +467,10 @@ List<WireObject> buildFavoriteOperations(
   }
 
   final result = <WireObject>[
-    operation('video.upsert', draft.upsert),
+    operation('video.upsert', {
+      ...draft.upsert,
+      if (record.isPrivate) 'visibility': 'private',
+    }),
     // Install the direct locator before dependent additions so the writer
     // resolves any alias before putting context on the canonical record.
     for (final source in draft.sources)
@@ -490,6 +493,17 @@ List<WireObject> buildFavoriteOperations(
   }
   return result;
 }
+
+WireObject buildFavoriteVisibility({
+  required String videoId,
+  required bool isPrivate,
+  required String Function() newId,
+}) => {
+  'kind': 'video.visibility.set',
+  'op_id': _validOperationId(newId()),
+  'video_id': _checkedVideoId(videoId),
+  'payload': {'visibility': isPrivate ? 'private' : 'ordinary'},
+};
 
 WireObject buildFavoriteRemoval({
   required String videoId,
@@ -523,6 +537,7 @@ final class RemoteFavorite {
     required this.page,
     required this.playbackSources,
     required this.aliases,
+    required this.isPrivate,
   });
 
   final String videoId;
@@ -532,6 +547,7 @@ final class RemoteFavorite {
   final Uri? page;
   final List<RemotePlaybackSource> playbackSources;
   final List<String> aliases;
+  final bool isPrivate;
 
   String? get openKind => playbackSources.firstOrNull?.kind;
   Uri? get openUri => playbackSources.firstOrNull?.uri;
@@ -547,6 +563,7 @@ final class RemoteFavorite {
       page: sourcePage,
       details: details,
       mediaVerified: !source.isPage,
+      isPrivate: isPrivate,
     );
   }
 
@@ -650,6 +667,7 @@ final class RemoteFavorite {
       page: page,
       playbackSources: List<RemotePlaybackSource>.unmodifiable(sources),
       aliases: List<String>.unmodifiable(aliases),
+      isPrivate: value['visibility'] == 'private',
     );
   }
 }

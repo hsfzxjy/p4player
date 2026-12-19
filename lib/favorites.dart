@@ -40,6 +40,7 @@ class FavoriteStore extends ChangeNotifier {
                 : null,
             details: VideoDetails.decode(value['details']),
             mediaVerified: value['mediaVerified'] == true,
+            isPrivate: value['isPrivate'] == true,
             thumbnailFile: value['thumbnailFile'] is String
                 ? value['thumbnailFile'] as String
                 : null,
@@ -53,11 +54,25 @@ class FavoriteStore extends ChangeNotifier {
 
   final SharedPreferences _preferences;
   final Map<String, VideoRecord> _items = {};
-  List<VideoRecord> get items => _items.values.toList(growable: false);
-  bool contains(String? source) => _items.containsKey(source);
+  List<VideoRecord> get items =>
+      _items.values.where((v) => !v.isPrivate).toList(growable: false);
+  List<VideoRecord> get privateItems =>
+      _items.values.where((v) => v.isPrivate).toList(growable: false);
+  List<VideoRecord> get allItems => _items.values.toList(growable: false);
+  bool contains(String? source) => _items[source]?.isPrivate == false;
+
+  void setPrivate(String source, bool isPrivate) {
+    final current = _items[source];
+    if (current == null || current.isPrivate == isPrivate) return;
+    _items[source] = current.withPrivacy(isPrivate);
+    _save();
+    notifyListeners();
+  }
 
   void add(VideoRecord video) {
-    _items[video.source] = video;
+    _items[video.source] = _items[video.source]?.isPrivate == true
+        ? video.withPrivacy(true)
+        : video;
     _save();
     notifyListeners();
   }
@@ -74,6 +89,7 @@ class FavoriteStore extends ChangeNotifier {
         page: video.page,
         details: video.details,
         mediaVerified: video.mediaVerified,
+        isPrivate: video.isPrivate,
         thumbnailFile: file,
       ),
     );
@@ -129,6 +145,7 @@ class FavoriteStore extends ChangeNotifier {
             'page': item.page?.toString(),
             'details': item.details.encode(),
             if (item.mediaVerified) 'mediaVerified': true,
+            if (item.isPrivate) 'isPrivate': true,
             'thumbnailFile': item.thumbnailFile,
           }),
       ]),

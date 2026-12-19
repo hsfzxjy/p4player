@@ -66,14 +66,27 @@ class VideoRecord {
     this.details = const VideoDetails(),
     this.thumbnailFile,
     this.mediaVerified = false,
+    this.isPrivate = false,
   }) : _searchText = [title, ...details.context].join('\n').toLowerCase();
 
   final String source, title;
   final Uri? page;
   final VideoDetails details;
   final String? thumbnailFile;
-  final bool mediaVerified;
+  final bool mediaVerified, isPrivate;
   final String _searchText;
+
+  VideoRecord withPrivacy(bool value) => value == isPrivate
+      ? this
+      : VideoRecord(
+          source,
+          title,
+          page: page,
+          details: details,
+          thumbnailFile: thumbnailFile,
+          mediaVerified: mediaVerified,
+          isPrivate: value,
+        );
 
   bool matches(Iterable<String> terms) => terms.every(_searchText.contains);
 }

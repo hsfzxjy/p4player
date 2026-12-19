@@ -141,3 +141,19 @@ subprocess.run(adb + ["exec-in", command],
 '@ | python -
 flutter test integration_test/android_double_tap_test.dart -d emulator-5580 --dart-define=P4PLAYER_EMULATOR_VIDEO=true --dart-define=P4PLAYER_TAP_FIXTURE=/data/user/0/io.github.hsfzxjy.p4player/files/p4p-double-tap-fixture.mp4
 ```
+\
+## Private favorites across paired devices
+
+Use a fresh disposable HTTPS fixture from the first section for each target,
+then select its matching defines file. Both targets run the same acceptance
+test against two isolated device profiles in the same library:
+
+    flutter test integration_test/private_favorites_test.dart -d windows --dart-define-from-file=_private/vps-native-run/windows.json
+    flutter test integration_test/private_favorites_test.dart -d emulator-5580 --dart-define-from-file=_private/vps-native-run/android.json
+
+Set up the Android fixture port with ADB reverse as above; do not use a
+physical device or production server. The test verifies an ordinary favorite
+appears on the paired device, moving it to private removes it from ordinary
+search and lookup while preserving the original ID, a stale ordinary upsert
+cannot unhide it, and an explicit move back is visible on the first device.
+This covers synchronization and scope enforcement, not the OS unlock prompt.

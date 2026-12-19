@@ -56,10 +56,43 @@ class ServerConnection extends ChangeNotifier {
   int get pending => _favorites?.engine.pending.length ?? 0;
   int get rejected => _favorites?.engine.rejected.length ?? 0;
   List<VideoRecord> get items =>
-      _favorites?.visible(favorites.items) ?? favorites.items;
+      _favorites?.visible(favorites.allItems) ??
+      (loading || hasProfile ? const [] : favorites.items);
+  List<VideoRecord> get privateItems =>
+      _favorites?.visible(favorites.allItems, private: true) ??
+      (loading || hasProfile ? const [] : favorites.privateItems);
+
+  Future<void> setPrivate(VideoRecord video, bool isPrivate) async {
+    await _run(() async {
+      final sync = _favorites;
+      if (sync != null) {
+        final id = sync.serverIdForCard(video);
+        if (id != null) await sync.stageVisibility(id, isPrivate);
+      }
+      favorites.setPrivate(video.source, isPrivate);
+      message = 'Visibility updated. Sync favorites to send it.';
+    });
+  }
 
   String? serverIdForCard(VideoRecord video) =>
       _favorites?.serverIdForCard(video) ?? serverVideoId(video.source);
+
+  bool _conceals(String id) {
+    final sync = _favorites;
+    if (sync == null) return false;
+    if (sync.isPrivateForId(id)) return true;
+    final canonical = sync.cached(id)?.videoId ?? id;
+    return favorites.privateItems.any(
+      (video) => sync.serverIdForCard(video) == canonical,
+    );
+  }
+
+  bool canShowFavorite(RemoteFavorite hit, {bool private = false}) {
+    if (hit.isPrivate != private) return false;
+    if (!private) return !_conceals(hit.videoId) && !hit.aliases.any(_conceals);
+    final cached = _favorites?.cached(hit.videoId);
+    return cached == null || _conceals(hit.videoId);
+  }
 
   void _changed() {
     _playbackFavorites = null;
@@ -110,6 +143,15 @@ class ServerConnection extends ChangeNotifier {
             error is ConnectionProtocolException ? error.code : null,
       ),
     );
+    _refreshLocalVisibility();
+  }
+
+  void _refreshLocalVisibility() {
+    final sync = _favorites;
+    if (sync == null) return;
+    for (final video in favorites.allItems) {
+      favorites.setPrivate(video.source, sync.currentVisibility(video));
+    }
   }
 
   Future<bool> _run(Future<void> Function() task) async {
@@ -209,9 +251,10 @@ class ServerConnection extends ChangeNotifier {
     if (!connected || sync == null) {
       throw StateError('Server cache is unavailable.');
     }
-    final skipped = await sync.stageLocal(favorites.items);
+    final skipped = await sync.stageLocal(favorites.allItems);
     await sync.engine.sync();
     await sync.reconcile();
+    _refreshLocalVisibility();
     lastSynced = DateTime.now();
     message = sync.engine.rejected.isNotEmpty
         ? 'Synced with ${sync.engine.rejected.length} rejected changes. Local copies are kept.'
@@ -231,9 +274,7 @@ class ServerConnection extends ChangeNotifier {
   }) {
     final sync = _favorites;
     if (sync == null) return null;
-    final index = _playbackFavorites ??= FavoritePlaybackIndex(
-      sync.activePlaybackRecords(),
-    );
+    final index = _playbackFavorites ??= _buildPlaybackIndex(sync);
     return index.match(
       source: source,
       page: page,
@@ -241,6 +282,20 @@ class ServerConnection extends ChangeNotifier {
       duration: duration,
       openedFavoriteId: openedFavoriteId,
       isOnlyWebVideo: isOnlyWebVideo,
+    );
+  }
+
+  FavoritePlaybackIndex _buildPlaybackIndex(FavoriteSync sync) {
+    final localPrivateIds = favorites.privateItems
+        .map(sync.serverIdForCard)
+        .whereType<String>()
+        .toSet();
+    return FavoritePlaybackIndex(
+      sync.activePlaybackRecords().where(
+        (record) =>
+            !localPrivateIds.contains(record.videoId) &&
+            !record.aliases.any(localPrivateIds.contains),
+      ),
     );
   }
 
@@ -273,6 +328,7 @@ class ServerConnection extends ChangeNotifier {
     String query, {
     String? cursor,
     bool replica = false,
+    bool private = false,
   }) async {
     await ready;
     final normalized = query.trim();
@@ -285,15 +341,20 @@ class ServerConnection extends ChangeNotifier {
       'query': normalized,
       'limit': 24,
       'cursor': ?cursor,
+      if (private) 'visibility': 'private',
     };
     WireObject result;
     if (replica) {
+      if (private) {
+        throw const ConnectionProtocolException('authority_unavailable');
+      }
       result = await _replicaSearch(body);
     } else {
       try {
         result = await session.request('/v1/search', body);
       } on ConnectionProtocolException catch (error) {
-        if (cursor != null ||
+        if (private ||
+            cursor != null ||
             !const {
                   'server_unreachable',
                   'request_timed_out',
@@ -315,10 +376,14 @@ class ServerConnection extends ChangeNotifier {
           : null;
     }
     return ServerSearchPage(
-      [
-        for (final hit in requireConnectionObjects(result['hits']))
-          ?RemoteFavorite.tryParse({...hit, 'contexts': hit['matches']}),
-      ],
+      requireConnectionObjects(result['hits'])
+          .map(
+            (hit) =>
+                RemoteFavorite.tryParse({...hit, 'contexts': hit['matches']}),
+          )
+          .whereType<RemoteFavorite>()
+          .where((hit) => canShowFavorite(hit, private: private))
+          .toList(),
       result['next_cursor'] as String?,
       coverage == 'replica',
     );
@@ -363,17 +428,28 @@ class ServerConnection extends ChangeNotifier {
     throw const ConnectionProtocolException('authority_unavailable');
   }
 
-  Future<RemoteFavorite?> details(String id) async {
-    final cached = _favorites?.cached(id);
-    if (cached != null) return cached;
+  Future<RemoteFavorite?> details(String id, {bool private = false}) async {
+    final sync = _favorites;
+    final cached = sync?.cached(id);
+    final concealed = _conceals(id);
+    if (concealed && !private) return null;
+    if (cached != null) {
+      if (private != concealed) return null;
+      return cached;
+    }
     final result = await session.request('/v1/videos/get', {
       'video_ids': [id],
+      if (private) 'visibility': 'private',
     });
     final matches = requireConnectionObjects(result['results']);
     if (matches.length != 1 || matches.single['requested_id'] != id) {
       throw const FormatException('Unexpected lookup response.');
     }
-    return RemoteFavorite.tryParse(matches.single['video']);
+    final record = RemoteFavorite.tryParse(matches.single['video']);
+    if (record?.isPrivate != private || (!private && _conceals(id))) {
+      return null;
+    }
+    return record;
   }
 }
 
