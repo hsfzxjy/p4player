@@ -12,6 +12,7 @@ import 'package:p4player/server_connection/connection_storage.dart';
 import 'package:p4player/server_connection/server_connection.dart';
 import 'package:p4player/server_connection/tenant_identicon.dart';
 import 'package:p4player/settings_page.dart';
+import 'package:p4player/video_details.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _LocalProfileProtocol extends ConnectionProtocol {
@@ -73,7 +74,12 @@ void main() {
       final preferences = await SharedPreferences.getInstance();
       final settings = AppSettings(preferences);
       final favorites = FavoriteStore(preferences);
+      favorites.add(VideoRecord('file:///ordinary.mp4', 'Local favorite'));
+      favorites.add(
+        VideoRecord('file:///private.mp4', 'Private favorite', isPrivate: true),
+      );
       final storage = MemoryConnectionStorage();
+      await storage.writeCache(profile.cacheScope, '{}');
       await storage.writeProfile(jsonEncode(profile.toJson()));
       final server = ServerConnection(
         favorites,
@@ -130,11 +136,31 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      final fresh = ServerConnection(
-        favorites,
-        storage: MemoryConnectionStorage(),
-      );
+      final remove = find.byKey(const ValueKey('server-remove'));
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove server?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await storage.readProfile(), isNotNull);
+      expect(server.hasProfile, isTrue);
+
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('server-confirm-remove')));
+      await tester.pumpAndSettle();
+      expect(server.hasProfile, isFalse);
+      expect(await storage.readProfile(), isNull);
+      expect(await storage.readCache(profile.cacheScope), '{}');
+      expect(server.items.single.title, 'Local favorite');
+      expect(server.privateItems.single.title, 'Private favorite');
+      expect(find.text('Create library'), findsOneWidget);
+      expect(find.byType(TenantIdenticon), findsNothing);
+
+      final fresh = ServerConnection(favorites, storage: storage);
       await fresh.ready;
+      expect(fresh.hasProfile, isFalse);
       await tester.pumpWidget(
         FluentApp(
           home: SettingsPage(settings: settings, connection: fresh),

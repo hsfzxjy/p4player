@@ -195,6 +195,15 @@ class ServerConnection extends ChangeNotifier {
     _replicaGrant = null;
   });
 
+  Future<bool> removeServer() => _run(() async {
+    if (!hasProfile) return;
+    await session.remove();
+    _favorites = null;
+    _replicaGrant = null;
+    lastSynced = null;
+    message = 'Server removed from this device.';
+  });
+
   Future<String?> pairingCode() async {
     String? code;
     await _run(() async {

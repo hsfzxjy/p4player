@@ -21,7 +21,21 @@ class ConnectionSession {
   Future<String>? _renewing;
   Future<bool>? _discovering;
 
-  bool get available => profile != null && !profile!.paused;
+  Future<void> _profileWrites = Future.value();
+  bool _removing = false;
+  int _epoch = 0;
+
+  bool get available => !_removing && profile != null && !profile!.paused;
+
+  Future<void> _persist(Future<void> Function() operation) {
+    final next = _profileWrites.then((_) => operation());
+    _profileWrites = next.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return next;
+  }
+
   Uri get origin => ConnectionProtocol.writerOrigin(profile!.federation);
 
   Future<void> restore() async {
@@ -257,7 +271,8 @@ class ConnectionSession {
     _expiresAt = expiry;
   }
 
-  Future<void> _save(ConnectionProfile value) async {
+  Future<void> _save(ConnectionProfile value) => _persist(() async {
+    if (_removing) throw StateError('Server connection changed.');
     final attempt = _attempt;
     await storage.writeProfile(
       jsonEncode(
@@ -267,6 +282,22 @@ class ConnectionSession {
       ),
     );
     profile = value;
+  });
+
+  Future<void> remove() async {
+    _removing = true;
+    try {
+      await _persist(storage.clearProfile);
+      _epoch++;
+      profile = null;
+      _attempt = null;
+      _bearer = null;
+      _expiresAt = null;
+      _renewing = null;
+      _discovering = null;
+    } finally {
+      _removing = false;
+    }
   }
 
   Future<void> pause(bool value) async {
@@ -315,7 +346,10 @@ class ConnectionSession {
             )) {
       return Future.value(token);
     }
-    return _renewing ??= _renew(current).whenComplete(() => _renewing = null);
+    final epoch = _epoch;
+    return _renewing ??= _renew(current).whenComplete(() {
+      if (_epoch == epoch) _renewing = null;
+    });
   }
 
   Future<String> _renew(ConnectionProfile current) async {
@@ -333,8 +367,12 @@ class ConnectionSession {
     return credential.accessToken;
   }
 
-  Future<bool> _discover() =>
-      _discovering ??= _findSuccessor().whenComplete(() => _discovering = null);
+  Future<bool> _discover() {
+    final epoch = _epoch;
+    return _discovering ??= _findSuccessor().whenComplete(() {
+      if (_epoch == epoch) _discovering = null;
+    });
+  }
 
   Future<bool> _findSuccessor() async {
     final current = profile!;
@@ -374,19 +412,29 @@ class ConnectionSession {
   }
 
   Future<WireObject> request(String path, WireObject body) async {
+    final epoch = _epoch;
+    void checkConnection() {
+      if (!available || epoch != _epoch) {
+        throw StateError('Server connection changed.');
+      }
+    }
+
     for (var attempt = 0; ; attempt++) {
       try {
+        checkConnection();
         final token = await _token();
-        if (!available) throw StateError('Server connection is paused.');
-        return await protocol.request(
+        checkConnection();
+        final result = await protocol.request(
           origin,
           path,
           body,
           federation: profile!.federation,
           bearer: token,
         );
+        checkConnection();
+        return result;
       } on ConnectionProtocolException catch (error) {
-        if (attempt != 0) rethrow;
+        if (attempt != 0 || !available || epoch != _epoch) rethrow;
         if (error.code == 'manifest_stale' || error.code == 'not_a_member') {
           if (!await _discover()) rethrow;
         } else if (error.status == 401) {

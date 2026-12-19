@@ -94,6 +94,62 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
     if (await widget.connection.pair(code) && mounted) pairing.clear();
   }
 
+  Future<void> removeServer() async {
+    final server = widget.connection;
+    final address = server.origin;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => ContentDialog(
+        title: const Text('Remove server?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (address != null) ...[
+                Text(address.toString()),
+                const SizedBox(height: 8),
+              ],
+              const Text(
+                'Remove the connection from this device only. Local favorites and server data stay intact. Server-only favorites will no longer appear here.',
+              ),
+              if (server.pending > 0) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Queued changes will not be sent to a new connection.',
+                ),
+              ],
+              if (server.isOwner) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Your owner credentials will be removed from this device. Export a recovery card first if you may want to recover this library.',
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          Button(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          Button(
+            key: const ValueKey('server-confirm-remove'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove server'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    if (await server.removeServer() && mounted) {
+      origin.text = address?.toString() ?? '';
+      invitation.clear();
+      pairing.clear();
+    }
+  }
+
   Widget pairingActions(ServerConnection server, {required bool repairing}) =>
       Wrap(
         spacing: 8,
@@ -291,6 +347,15 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
                 ),
               ),
             if (server.pending > 0) Text('${server.pending} changes queued'),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Button(
+                key: const ValueKey('server-remove'),
+                onPressed: server.busy ? null : removeServer,
+                child: const Text('Remove server'),
+              ),
+            ),
           ],
           if (server.busy)
             const Padding(

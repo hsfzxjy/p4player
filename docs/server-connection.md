@@ -35,6 +35,18 @@ avatar is generated on-device using a fixed SHA-256-based algorithm. It
 looks the same on every device for the same ID; compare the full ID when
 the distinction matters.
 
+## Remove a server connection
+
+In **Settings → Server connection**, choose **Remove server** and confirm.
+This forgets the server and its credentials only on this device. It does not
+contact the server, revoke the device there, or remove independently saved
+local favorites. Server-only entries disappear from this view, and the old
+device's cached changes are not replayed into a new connection. Owners should
+export a recovery card before removal if they may need to recover the library.
+
+After removal, use **Create library** with a new operator invitation, or
+**Pair this device** with a current pairing code.
+
 ## Recover on a new device
 
 In **Settings → Server connection** on an owner device, export a **recovery

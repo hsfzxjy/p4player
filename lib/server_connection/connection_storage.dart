@@ -11,6 +11,7 @@ import 'windows_profile_protection.dart';
 abstract interface class ConnectionStorage {
   Future<String?> readProfile();
   Future<void> writeProfile(String value);
+  Future<void> clearProfile();
   Future<String?> readCache(String scope);
   Future<void> writeCache(String scope, String value);
 }
@@ -70,6 +71,12 @@ class LocalConnectionStorage implements ConnectionStorage {
     }
   }
 
+  @override
+  Future<void> clearProfile() async {
+    final file = await _path('profile-v1.protected');
+    if (await file.exists()) await file.delete();
+  }
+
   Future<File> _path(String base) async {
     final support = await getApplicationSupportDirectory();
     final directory = await Directory(
@@ -112,6 +119,8 @@ class MemoryConnectionStorage implements ConnectionStorage {
   Future<String?> readProfile() async => _profile;
   @override
   Future<void> writeProfile(String value) async => _profile = value;
+  @override
+  Future<void> clearProfile() async => _profile = null;
   @override
   Future<String?> readCache(String scope) async => _caches[scope];
   @override
