@@ -8,6 +8,7 @@ import 'browser_history.dart';
 import 'favorite_details_dialog.dart';
 import 'favorite_tile.dart';
 import 'favorites_toolbar.dart';
+import 'private_favorite_route.dart';
 import 'server_connection/favorite_search.dart';
 import 'server_connection/favorite_server_search.dart';
 import 'server_connection/favorite_sync.dart';
@@ -24,6 +25,10 @@ class FavoritesPanel extends StatefulWidget {
     this.server,
     this.onOpenRemote,
     this.onOpenWebPage,
+    this.isPrivate = false,
+    this.onPrivacy,
+    this.onMove,
+    this.privateAccess,
   });
 
   final List<VideoRecord> items;
@@ -32,6 +37,10 @@ class FavoritesPanel extends StatefulWidget {
   final ServerConnection? server;
   final ValueChanged<RemoteFavorite>? onOpenRemote;
   final ValueChanged<Uri>? onOpenWebPage;
+  final bool isPrivate;
+  final VoidCallback? onPrivacy;
+  final ValueChanged<VideoRecord>? onMove;
+  final ValueNotifier<bool>? privateAccess;
 
   @override
   State<FavoritesPanel> createState() => _FavoritesPanelState();
@@ -75,16 +84,21 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
     final id = serverVideoId(card.source);
     final selected = await showDialog<Uri>(
       context: context,
-      builder: (_) => FavoriteDetailsDialog(
-        video: card,
-        remote: result,
-        allowWebNavigation: widget.onOpenWebPage != null,
-        loadRemote: result == null && server != null && id != null
-            ? () => server.details(id)
-            : null,
+      builder: (_) => PrivateFavoriteRoute(
+        access: widget.privateAccess,
+        child: FavoriteDetailsDialog(
+          video: card,
+          remote: result,
+          allowWebNavigation: widget.onOpenWebPage != null,
+          loadRemote: result == null && server != null && id != null
+              ? () => server.details(id, private: widget.isPrivate)
+              : null,
+        ),
       ),
     );
-    if (mounted && selected != null) widget.onOpenWebPage?.call(selected);
+    if (mounted && selected != null && widget.privateAccess?.value != false) {
+      widget.onOpenWebPage?.call(selected);
+    }
   }
 
   void _searchServer({bool more = false}) {
@@ -93,7 +107,12 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
       _top();
       FocusScope.of(context).unfocus();
     }
-    _remote.search(widget.server!, _query.text, more: more);
+    _remote.search(
+      widget.server!,
+      _query.text,
+      more: more,
+      private: widget.isPrivate,
+    );
   }
 
   @override
@@ -112,10 +131,13 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
       final cachedIds = {
         for (final video in local) ?server!.serverIdForCard(video),
       };
-      remotes.addEntries(_remote.hits.map((hit) => MapEntry(hit.videoId, hit)));
+      final hits = _remote.hits.where(
+        (hit) => server!.canShowFavorite(hit, private: widget.isPrivate),
+      );
+      remotes.addEntries(hits.map((hit) => MapEntry(hit.videoId, hit)));
       items = [
         ...local,
-        for (final hit in _remote.hits)
+        for (final hit in hits)
           if (!cachedIds.contains(hit.videoId))
             serverCard(
               hit.videoId,
@@ -185,6 +207,8 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                               ? items.length
                               : widget.items.length,
                           compact: compact,
+                          isPrivate: widget.isPrivate,
+                          onPrivacy: widget.onPrivacy,
                           controller: _query,
                           byTitle: _byTitle,
                           connected: _connected,
@@ -264,7 +288,9 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                                 const SizedBox(height: 4),
                                 Text(
                                   _query.text.trim().isEmpty
-                                      ? 'Star a video to add it to your library.'
+                                      ? widget.isPrivate
+                                            ? 'Move videos here from Favorites.'
+                                            : 'Star a video to add it to your library.'
                                       : 'Try a different title or context.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(color: palette.muted),
@@ -300,8 +326,18 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                               onOpen: result == null
                                   ? () => widget.onOpen(video)
                                   : () => widget.onOpenRemote!(result),
+                              isPrivate: widget.isPrivate,
                               onDetails: () =>
                                   _showDetails(video, result: result),
+                              onMove:
+                                  widget.onMove == null ||
+                                      server?.busy == true ||
+                                      !savedSources.contains(video.source)
+                                  ? null
+                                  : () {
+                                      setState(_remote.clear);
+                                      widget.onMove!(video);
+                                    },
                               onOpenSource:
                                   webPage == null || openWebPage == null
                                   ? null

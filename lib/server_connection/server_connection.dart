@@ -435,7 +435,7 @@ class ServerConnection extends ChangeNotifier {
     if (concealed && !private) return null;
     if (cached != null) {
       if (private != concealed) return null;
-      return cached;
+      return cached.withPrivacy(private);
     }
     final result = await session.request('/v1/videos/get', {
       'video_ids': [id],

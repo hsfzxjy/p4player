@@ -549,6 +549,19 @@ final class RemoteFavorite {
   final List<String> aliases;
   final bool isPrivate;
 
+  RemoteFavorite withPrivacy(bool value) => isPrivate == value
+      ? this
+      : RemoteFavorite._(
+          videoId: videoId,
+          title: title,
+          details: details,
+          favoriteGeneration: favoriteGeneration,
+          page: page,
+          playbackSources: playbackSources,
+          aliases: aliases,
+          isPrivate: value,
+        );
+
   String? get openKind => playbackSources.firstOrNull?.kind;
   Uri? get openUri => playbackSources.firstOrNull?.uri;
   Uri? get sourcePage =>

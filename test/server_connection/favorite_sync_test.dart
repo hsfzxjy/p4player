@@ -29,8 +29,9 @@ void main() {
           saved = value;
         },
         call: (route, body) async {
-          if (route.endsWith('/pull'))
+          if (route.endsWith('/pull')) {
             throw const SyncRemoteException('timeout');
+          }
           final op = ((body['operations'] as List).single as WireObject);
           return {
             'high_water_mark': '1',

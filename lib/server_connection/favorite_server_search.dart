@@ -36,6 +36,7 @@ class FavoriteServerSearch {
     ServerConnection connection,
     String query, {
     bool more = false,
+    bool private = false,
   }) async {
     final value = more ? activeQuery : query.trim();
     if (value.isEmpty || !connection.connected || (more && cursor == null)) {
@@ -45,7 +46,10 @@ class FavoriteServerSearch {
     List<VideoRecord>? local;
     if (!more) {
       try {
-        local = matchingFavorites(connection.items, value);
+        local = matchingFavorites(
+          private ? connection.privateItems : connection.items,
+          value,
+        );
       } on FormatException catch (error) {
         _update(() {
           problem = error.message.toString();
@@ -75,7 +79,8 @@ class FavoriteServerSearch {
       final result = await connection.search(
         value,
         cursor: more ? cursor : null,
-        replica: more && replica,
+        replica: !private && more && replica,
+        private: private,
       );
       if (run != _generation) return;
       _update(() {
@@ -92,7 +97,7 @@ class FavoriteServerSearch {
       if (more &&
           error is ConnectionProtocolException &&
           error.code == 'cursor_stale') {
-        await search(connection, value);
+        await search(connection, value, private: private);
         return;
       }
       _update(() => problem = describeServerError(error));

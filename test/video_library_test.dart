@@ -225,6 +225,7 @@ class _SearchFixture extends ServerConnection {
     String query, {
     String? cursor,
     bool replica = false,
+    bool private = false,
   }) async {
     queries.add(query);
     return ServerSearchPage(

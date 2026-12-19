@@ -63,11 +63,13 @@ class WorkspaceSession {
   Future<void> flush() {
     _saveTimer?.cancel();
     _saveTimer = null;
+    final publicTabs = navigation.tabs.where((tab) => !tab.isPrivate).toList();
+    final active = publicTabs.indexOf(navigation.active);
     final payload = jsonEncode({
       'version': 1,
-      'active': navigation.tabs.indexOf(navigation.active),
+      'active': active < 0 ? publicTabs.length - 1 : active,
       'tabs': [
-        for (final tab in navigation.tabs)
+        for (final tab in publicTabs)
           {
             'index': tab.index,
             'pages': [for (final page in tab.entries) _encodePage(page)],

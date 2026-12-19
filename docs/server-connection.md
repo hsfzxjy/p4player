@@ -92,3 +92,26 @@ or absorption jobs. If the current API requires a snapshot reset and cannot
 issue a delta cursor from the snapshot boundary, the next manual sync may need
 another snapshot. Queries do not require one. See the [integration tests](../integration_test/README.md)
 for replayable Windows and Android verification against real HTTPS fixtures.
+
+## Private favorites
+
+Open the Favorites page and choose **Private favorites**. Use the operating
+system's device verification to unlock the private view. Configure a device
+screen lock or Windows Hello first if local verification is unavailable.
+Use a favorite's action menu to move it between ordinary and private favorites.
+To save directly to the private scope, right-click the player's star on desktop
+or long-press it on a touchscreen. A normal click still saves an ordinary favorite.
+Use **Lock private favorites**, or leave the app, to close the private view
+and its open pages. The app always starts locked.
+
+Private favorites sync to newly updated paired clients in the same library;
+no second library or additional pairing is needed. Use **Sync favorites** to
+send changes from one device and receive them on another. An offline device
+may still show an ordinary copy from before a move until it syncs. Playback
+initiated from the private view is not added to P4Player's ordinary browsing
+history and is not restored on startup. Independently visited pages are not
+removed from ordinary history.
+
+This is protection against casual viewing in the app. It does not conceal
+records from the server, other authorized devices, or someone with access
+to local files. It does not replace private browsing in the underlying browser.

@@ -14,6 +14,7 @@ import 'browser_page_memory.dart';
 import 'browser_video_bridge.dart';
 import 'media_url_dialog.dart';
 import 'player_chrome.dart';
+import 'private_favorite_route.dart';
 import 'app_theme.dart';
 import 'web_video_resolver.dart';
 import 'video_details.dart';
@@ -32,6 +33,8 @@ class EmbeddedBrowser extends StatefulWidget {
     required this.onStop,
     required this.inlinePlayer,
     this.fullscreen = false,
+    this.recordVisits = true,
+    this.privateAccess,
   });
 
   final BrowserHistory history;
@@ -44,7 +47,8 @@ class EmbeddedBrowser extends StatefulWidget {
   final Future<void> Function(WebVideo, Duration, VideoDetails) onPlay;
   final Future<void> Function() onStop;
   final Widget inlinePlayer;
-  final bool fullscreen;
+  final bool fullscreen, recordVisits;
+  final ValueNotifier<bool>? privateAccess;
 
   @override
   State<EmbeddedBrowser> createState() => EmbeddedBrowserState();
@@ -196,14 +200,18 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
       widget.memory.lastAddress = uri;
       widget.onChanged();
     }
-    if (record) widget.history.record(uri, title: pageTitle);
+    if (record && widget.recordVisits) {
+      widget.history.record(uri, title: pageTitle);
+    }
     unawaited(updateNavigation());
   }
 
   void _updatePageTitle(String? title) {
     if (!mounted) return;
     if (current case final address?) {
-      if (failedAddress == null) widget.history.updateTitle(address, title);
+      if (failedAddress == null && widget.recordVisits) {
+        widget.history.updateTitle(address, title);
+      }
     }
     if (pageTitle == title) return;
     pageTitle = title;
@@ -440,8 +448,10 @@ class EmbeddedBrowserState extends State<EmbeddedBrowser> {
           : await showDialog<WebVideo>(
               context: context,
               barrierDismissible: true,
-              builder: (_) =>
-                  WebVideoPicker(videos: videos, details: previewDetails),
+              builder: (_) => PrivateFavoriteRoute(
+                access: widget.privateAccess,
+                child: WebVideoPicker(videos: videos, details: previewDetails),
+              ),
             );
       if (!mounted ||
           !widget.visible ||

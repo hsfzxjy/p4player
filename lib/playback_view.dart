@@ -41,6 +41,7 @@ class PlaybackView extends StatefulWidget {
     required this.favorite,
     required this.onFullscreen,
     required this.onFavorite,
+    this.onSavePrivate,
   });
 
   final Player player;
@@ -51,7 +52,8 @@ class PlaybackView extends StatefulWidget {
   final String? error, remoteSource;
   final bool hasSource, opening, full, inline, locked, favorite, active;
   final Future<void> Function()? onToggleLock;
-  final VoidCallback onFullscreen, onFavorite;
+  final VoidCallback onFullscreen;
+  final VoidCallback? onFavorite, onSavePrivate;
   final ValueChanged<bool>? onPlaybackIntent;
 
   @override
@@ -625,6 +627,7 @@ class _PlaybackViewState extends State<PlaybackView> {
               full: widget.full,
               onAction: invoke,
               onFavorite: widget.onFavorite,
+              onSavePrivate: widget.onSavePrivate,
               onRate: (value) => rateTo(value),
               onPreview: (value) => setState(() => preview = value),
               onSeek: (value) {

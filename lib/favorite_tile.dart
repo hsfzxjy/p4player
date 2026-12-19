@@ -12,7 +12,9 @@ class FavoriteTile extends StatefulWidget {
     super.key,
     required this.video,
     required this.onOpen,
-    required this.onDetails,
+    this.onDetails,
+    this.onMove,
+    this.isPrivate = false,
     this.onOpenSource,
     this.onRemove,
     required this.compact,
@@ -20,7 +22,9 @@ class FavoriteTile extends StatefulWidget {
 
   final VideoRecord video;
   final bool compact;
-  final VoidCallback onOpen, onDetails;
+  final VoidCallback onOpen;
+  final VoidCallback? onDetails, onMove;
+  final bool isPrivate;
   final VoidCallback? onOpenSource, onRemove;
 
   static double titleSize(bool compact) => compact ? 14 : 17;
@@ -57,11 +61,20 @@ class _FavoriteTileState extends State<FavoriteTile> {
             side: BorderSide(color: AppPalette.of(context).separator),
           ),
           items: [
-            item(
-              system.FluentIcons.info_20_regular,
-              'Video details',
-              widget.onDetails,
-            ),
+            if (widget.onDetails case final details?)
+              item(
+                system.FluentIcons.info_20_regular,
+                'Video details',
+                details,
+              ),
+            if (widget.onMove case final move?)
+              item(
+                system.FluentIcons.folder_20_regular,
+                widget.isPrivate
+                    ? 'Move to Favorites'
+                    : 'Move to Private favorites',
+                move,
+              ),
             if (widget.onOpenSource case final open?)
               item(system.FluentIcons.open_20_regular, 'Open source', open),
             if (widget.onRemove case final remove?)

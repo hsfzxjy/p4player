@@ -17,6 +17,8 @@ class FavoritesToolbar extends StatelessWidget {
     required this.serverResults,
     this.onSearchServer,
     this.onBack,
+    this.isPrivate = false,
+    this.onPrivacy,
   });
 
   final int count;
@@ -24,7 +26,8 @@ class FavoritesToolbar extends StatelessWidget {
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final ValueChanged<bool> onSort;
-  final VoidCallback? onSearchServer, onBack;
+  final VoidCallback? onSearchServer, onBack, onPrivacy;
+  final bool isPrivate;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +51,7 @@ class FavoritesToolbar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Favorites',
+          isPrivate ? 'Private favorites' : 'Favorites',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -99,6 +102,12 @@ class FavoritesToolbar extends StatelessWidget {
             child: const Text('Search server'),
           )
         : null;
+    final privacy = onPrivacy == null
+        ? null
+        : Button(
+            onPressed: onPrivacy,
+            child: Text(isPrivate ? 'Lock' : 'Private favorites'),
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -108,7 +117,7 @@ class FavoritesToolbar extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.end,
             spacing: 8,
             runSpacing: 6,
-            children: [heading, sort],
+            children: [heading, sort, ?privacy],
           ),
           const SizedBox(height: 14),
           search,
@@ -140,6 +149,7 @@ class FavoritesToolbar extends StatelessWidget {
                         SizedBox(width: 242, child: search),
                         ?serverButton,
                         sort,
+                        ?privacy,
                       ],
                     ),
                   ),

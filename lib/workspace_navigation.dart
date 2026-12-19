@@ -81,6 +81,7 @@ class PageEntry {
     this.favoriteId,
     this.browserMemory,
     this.restored = false,
+    this.isPrivate = false,
   }) : title = title ?? definition.title(address);
 
   final PageDefinition definition;
@@ -88,7 +89,7 @@ class PageEntry {
   final String? favoriteId;
   Uri address;
   String title;
-  final bool restored;
+  final bool restored, isPrivate;
   BrowserPageMemory? browserMemory;
   Object? memo;
   bool fullscreen = false;
@@ -104,6 +105,7 @@ class WorkspaceTab {
   int get index => _index;
   List<PageEntry> get entries => UnmodifiableListView(_entries);
 
+  bool get isPrivate => _entries.first.isPrivate;
   PageEntry get page => _entries[_index];
   bool get canBack => _index > 0;
   bool get canForward => _index < _entries.length - 1;
@@ -135,17 +137,38 @@ class WorkspaceNavigation extends ChangeNotifier {
     String? title,
     Uri? referer,
     String? favoriteId,
+    bool isPrivate = false,
   }) => PageEntry(
     registry.resolve(address),
     address,
     title: title,
     referer: referer,
     favoriteId: favoriteId,
+    isPrivate: isPrivate,
   );
 
   void newTab([Uri? address]) {
     active = WorkspaceTab(_entry(address ?? homeAddress));
     _tabs.add(active);
+    notifyListeners();
+  }
+
+  void newPrivateTab(Uri address) {
+    active = WorkspaceTab(_entry(address, isPrivate: true));
+    _tabs.add(active);
+    notifyListeners();
+  }
+
+  void closePrivateTabs() {
+    final activeWasPrivate = active.isPrivate;
+    final previousCount = _tabs.length;
+    _tabs.removeWhere((tab) => tab.isPrivate);
+    if (_tabs.length == previousCount) return;
+    if (_tabs.isEmpty) {
+      newTab();
+      return;
+    }
+    if (activeWasPrivate) active = _tabs.last;
     notifyListeners();
   }
 
@@ -178,7 +201,13 @@ class WorkspaceNavigation extends ChangeNotifier {
     entries
       ..removeRange(active._index + 1, entries.length)
       ..add(
-        _entry(address, title: title, referer: referer, favoriteId: favoriteId),
+        _entry(
+          address,
+          title: title,
+          referer: referer,
+          favoriteId: favoriteId,
+          isPrivate: active.isPrivate,
+        ),
       );
     if (entries.length > 64) entries.removeAt(0);
     active._index = entries.length - 1;
@@ -189,7 +218,12 @@ class WorkspaceNavigation extends ChangeNotifier {
   PageEntry? replaceCurrent(PageEntry expected, Uri address, {String? title}) {
     final tab = _tabs.where((tab) => identical(tab.page, expected)).firstOrNull;
     if (tab == null) return null;
-    final next = _entry(address, title: title, favoriteId: expected.favoriteId);
+    final next = _entry(
+      address,
+      title: title,
+      favoriteId: expected.favoriteId,
+      isPrivate: tab.isPrivate,
+    );
     tab._entries[tab._index] = next;
     notifyListeners();
     return next;

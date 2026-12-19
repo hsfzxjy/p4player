@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart' as m;
 
 import 'buffered_slider_track.dart';
 import 'controls.dart';
+import 'favorite_playback_button.dart';
 import 'playback_cache.dart';
 import 'player_chrome.dart';
 import 'app_theme.dart';
@@ -27,6 +28,7 @@ class PlaybackBar extends StatelessWidget {
     required this.onAction,
     required this.onRate,
     required this.onFavorite,
+    this.onSavePrivate,
     required this.onPreview,
     required this.onSeek,
   });
@@ -38,7 +40,7 @@ class PlaybackBar extends StatelessWidget {
   final List<BufferedRange> buffered;
   final ValueChanged<PlayerAction> onAction;
   final ValueChanged<double> onRate;
-  final VoidCallback onFavorite;
+  final VoidCallback? onFavorite, onSavePrivate;
   final ValueChanged<Duration> onPreview, onSeek;
 
   @override
@@ -133,13 +135,12 @@ class PlaybackBar extends StatelessWidget {
                   onPressed: () => onRate(rate >= 2 ? 0.75 : rate + 0.25),
                   child: Text('${rate.toStringAsFixed(2)}x'),
                 ),
-              actionIcon(
-                favorite
-                    ? system.FluentIcons.star_checkmark_20_regular
-                    : system.FluentIcons.star_20_regular,
-                'Toggle favorite',
-                onFavorite,
-              ),
+              if (onFavorite case final toggle?)
+                FavoritePlaybackButton(
+                  favorite: favorite,
+                  onToggle: toggle,
+                  onSavePrivate: onSavePrivate,
+                ),
               actionIcon(
                 full
                     ? system.FluentIcons.full_screen_minimize_20_regular

@@ -13,6 +13,7 @@ import 'browser_page_memory.dart';
 import 'embedded_browser.dart';
 import 'favorites.dart';
 import 'favorites_panel.dart';
+import 'private_favorite_auth.dart';
 import 'app_theme.dart';
 import 'app_text_size.dart';
 import 'player_screen.dart';
@@ -32,6 +33,7 @@ import 'workspace_start_page.dart';
 import 'workspace_tab_chrome.dart';
 import 'video_details.dart';
 
+final _privateFavoritesAddress = Uri.parse('p4p://private-favorites');
 final _videoAddress = Uri.parse('p4p://video');
 
 bool _internal(Uri uri, Uri route) =>
@@ -65,6 +67,7 @@ class PageWorkspace extends StatefulWidget {
     this.initialAddress,
     this.serverProtocol,
     this.serverStorage,
+    this.authenticatePrivate,
   });
 
   final AppSettings settings;
@@ -72,6 +75,7 @@ class PageWorkspace extends StatefulWidget {
   final String? initialAddress;
   final ConnectionProtocol? serverProtocol;
   final ConnectionStorage? serverStorage;
+  final Future<bool> Function()? authenticatePrivate;
 
   @override
   State<PageWorkspace> createState() => _PageWorkspaceState();
@@ -91,6 +95,10 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   late final WorkspaceSession session;
   late final AppLifecycleListener lifecycle;
   late final WorkspaceResidency residency;
+  final _privateAccess = ValueNotifier(false);
+  bool _unlocking = false;
+  bool get _privateUnlocked => _privateAccess.value;
+  int _privateEpoch = 0;
   var tabsOpen = false, _browserUpdatePending = false;
 
   bool get mobile => defaultTargetPlatform == TargetPlatform.android;
@@ -133,12 +141,52 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                 onRemove: connection.removeFavorite,
                 server: connection,
                 onOpenRemote: _openRemoteFavorite,
+                onPrivacy: () => unawaited(_openPrivateFavorites()),
+                onMove: (video) =>
+                    unawaited(connection.setPrivate(video, true)),
                 onOpenWebPage: (uri) {
                   addressFocus.unfocus();
                   nav.newTab(uri);
                 },
               ),
             ),
+          ),
+          PageDefinition(
+            matches: (uri) => _internal(uri, _privateFavoritesAddress),
+            title: (_) => 'Private favorites',
+            build: (entry, _) => entry.isPrivate && _privateUnlocked
+                ? ListenableBuilder(
+                    listenable: connection,
+                    builder: (_, _) => FavoritesPanel(
+                      isPrivate: true,
+                      items: connection.privateItems,
+                      onOpen: (video) => _openFavorite(video, isPrivate: true),
+                      server: connection,
+                      onOpenRemote: (video) => unawaited(
+                        _openRemote(
+                          video.videoId,
+                          fallback: video,
+                          isPrivate: true,
+                        ),
+                      ),
+                      privateAccess: _privateAccess,
+                      onRemove: connection.removeFavorite,
+                      onPrivacy: _lockPrivateFavorites,
+                      onMove: (video) =>
+                          unawaited(connection.setPrivate(video, false)),
+                      onOpenWebPage: (uri) {
+                        if (!_privateUnlocked || !nav.active.isPrivate) return;
+                        addressFocus.unfocus();
+                        nav.open(uri);
+                      },
+                    ),
+                  )
+                : Center(
+                    child: Button(
+                      onPressed: () => unawaited(_openPrivateFavorites()),
+                      child: const Text('Unlock private favorites'),
+                    ),
+                  ),
           ),
           PageDefinition(
             matches: (uri) =>
@@ -171,8 +219,12 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     })..update(nav.active.page, nav.entries);
     nav.addListener(_navigationChanged);
     lifecycle = AppLifecycleListener(
-      onInactive: () => unawaited(session.flush()),
-      onPause: () => unawaited(session.flush()),
+      onInactive: () {
+        if (!mobile && !_unlocking) _lockPrivateFavorites();
+        unawaited(session.flush());
+      },
+      onHide: _backgrounded,
+      onPause: _backgrounded,
       onExitRequested: () async {
         await session.flush().timeout(
           const Duration(seconds: 2),
@@ -187,6 +239,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   @override
   void dispose() {
     lifecycle.dispose();
+    _privateAccess.dispose();
     unawaited(session.flush());
     nav.removeListener(_navigationChanged);
     nav.dispose();
@@ -237,9 +290,10 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     }
   }
 
-  void _openFavorite(VideoRecord video) {
+  void _openFavorite(VideoRecord video, {bool isPrivate = false}) {
+    if (isPrivate && (!_privateUnlocked || !nav.active.isPrivate)) return;
     if (serverVideoId(video.source) case final id?) {
-      unawaited(_openRemote(id));
+      unawaited(_openRemote(id, isPrivate: isPrivate));
       return;
     }
     final uri = workspaceAddress(video.source);
@@ -255,18 +309,28 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     unawaited(_openRemote(video.videoId, fallback: video));
   }
 
-  Future<void> _openRemote(String id, {RemoteFavorite? fallback}) async {
+  Future<void> _openRemote(
+    String id, {
+    RemoteFavorite? fallback,
+    bool isPrivate = false,
+  }) async {
+    final epoch = _privateEpoch;
     final previous = nav.active.page;
     RemoteFavorite? item;
     try {
-      item = await connection.details(id) ?? fallback;
+      item = await connection.details(id, private: isPrivate) ?? fallback;
     } catch (_) {
       item = fallback;
     }
     if (!mounted || !identical(nav.active.page, previous)) return;
+    if (isPrivate && (!_privateUnlocked || epoch != _privateEpoch)) return;
+    if (item != null && !connection.canShowFavorite(item, private: isPrivate)) {
+      return;
+    }
     final page = item?.sourcePage;
     final source = item?.openUri ?? page;
     if (source == null) {
+      if (isPrivate) return;
       await showDialog<void>(
         context: context,
         builder: (context) => ContentDialog(
@@ -351,6 +415,103 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     nav.openInternal(favoritesAddress);
   }
 
+  Future<void> _openPrivateFavorites() async {
+    if (_unlocking) return;
+    if (_privateUnlocked) {
+      final current = nav.tabs.where((tab) => tab.isPrivate).firstOrNull;
+      if (current != null) {
+        _select(current);
+        return;
+      }
+    }
+    _unlocking = true;
+    final epoch = _privateEpoch;
+    try {
+      final authenticate =
+          widget.authenticatePrivate ?? authenticatePrivateFavorites;
+      final approved = await authenticate();
+      if (!_canRevealPrivate(epoch)) return;
+      if (!approved) {
+        _showUnlockUnavailable();
+        return;
+      }
+      await setPrivateFavoritesPreviewProtected(true);
+      if (!_canRevealPrivate(epoch)) {
+        await _clearPreviewGuard();
+        return;
+      }
+      _privateAccess.value = true;
+      addressFocus.unfocus();
+      nav.newPrivateTab(_privateFavoritesAddress);
+    } on PlatformException {
+      _showUnlockUnavailable();
+    } on MissingPluginException {
+      _showUnlockUnavailable();
+    } finally {
+      _unlocking = false;
+    }
+  }
+
+  bool _canRevealPrivate(int epoch) =>
+      mounted &&
+      _privateEpoch == epoch &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  void _showUnlockUnavailable() {
+    if (!mounted ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (context) => ContentDialog(
+          title: const Text('Private favorites are locked'),
+          content: const Text(
+            'Verify with your device unlock method to continue.',
+          ),
+          actions: [
+            Button(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _clearPreviewGuard() async {
+    try {
+      await setPrivateFavoritesPreviewProtected(false);
+    } on PlatformException {
+      // If the platform cannot clear the guard, leave previews protected.
+    } on MissingPluginException {
+      // No platform guard is installed.
+    }
+  }
+
+  void _backgrounded() {
+    // The native authentication sheet may temporarily make Flutter inactive.
+    // Once content is visible, the background always locks it.
+    if (!_unlocking || _privateUnlocked) _lockPrivateFavorites();
+    unawaited(session.flush());
+  }
+
+  void _lockPrivateFavorites() {
+    _privateEpoch++;
+    if (!_privateUnlocked) return;
+    _privateAccess.value = false;
+    addressFocus.unfocus();
+    tabsOpen = false;
+    nav.closePrivateTabs();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_privateUnlocked && !_unlocking) {
+        unawaited(_clearPreviewGuard());
+      }
+    });
+  }
+
   void _closeOverlay() {
     if (tabsOpen) setState(() => tabsOpen = false);
   }
@@ -375,6 +536,9 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   void _close(WorkspaceTab tab) {
     if (tab == nav.active) addressFocus.unfocus();
     nav.close(tab);
+    if (tab.isPrivate && !nav.tabs.any((tab) => tab.isPrivate)) {
+      _lockPrivateFavorites();
+    }
   }
 
   void _toggleOverlay() {
@@ -408,6 +572,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       desktopWindow: widget.desktopWindow,
       active: active,
       favorites: favorites,
+      showFavoriteControl: !entry.isPrivate,
       serverConnection: connection,
       openedFavoriteId: entry.favoriteId,
       onFavoriteSourceFailed: entry.favoriteId != null && entry.referer != null
@@ -459,6 +624,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       desktopWindow: widget.desktopWindow,
       active: active,
       favorites: favorites,
+      showFavoriteControl: !entry.isPrivate,
       serverConnection: connection,
       openedFavoriteId: entry.favoriteId,
       isOnlyWebVideo: (video) =>
@@ -472,6 +638,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       host: (player, prepare, play, stop) => EmbeddedBrowser(
         key: memo.key,
         history: history,
+        recordVisits: !entry.isPrivate,
+        privateAccess: entry.isPrivate ? _privateAccess : null,
         memory: memo.web,
         visible: active,
         onChanged: () => _browserChanged(entry, memo),

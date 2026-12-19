@@ -1,12 +1,13 @@
 package io.github.hsfzxjy.p4player
 
 import android.content.pm.ActivityInfo
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private var credentialChannel: MethodChannel? = null
+    private var privatePreviewChannel: MethodChannel? = null
     private var orientationBeforeFullscreen: Int? = null
     private var fullscreenOrientation: Int? = null
     private var fullscreenRotationLocked = false
@@ -20,6 +21,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         credentialChannel = ServerCredentialProtection.configure(flutterEngine.dartExecutor.binaryMessenger)
+        privatePreviewChannel = PrivateFavoritesPreview.configure(window, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "p4player/fullscreen_orientation",
@@ -69,6 +71,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         credentialChannel?.setMethodCallHandler(null)
         credentialChannel = null
+        privatePreviewChannel?.setMethodCallHandler(null)
+        privatePreviewChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

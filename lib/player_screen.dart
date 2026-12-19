@@ -15,6 +15,7 @@ import 'browser_segmented_dash.dart';
 import 'browser_video_bridge.dart' show browserMediaReferer;
 import 'controls.dart';
 import 'favorites.dart';
+import 'server_connection/favorite_sync.dart' show serverCard;
 import 'playback_view.dart';
 import 'server_connection/server_connection.dart';
 import 'web_video_resolver.dart';
@@ -51,6 +52,7 @@ class PagePlayback extends StatefulWidget {
     this.onRefreshWebPage,
     this.serverConnection,
     this.openedFavoriteId,
+    this.showFavoriteControl = true,
     this.isOnlyWebVideo,
     this.onFavoriteSourceFailed,
   });
@@ -67,6 +69,7 @@ class PagePlayback extends StatefulWidget {
   final VoidCallback? onRefreshWebPage;
   final ServerConnection? serverConnection;
   final String? openedFavoriteId;
+  final bool showFavoriteControl;
   final bool Function(WebVideo)? isOnlyWebVideo;
   final VoidCallback? onFavoriteSourceFailed;
 
@@ -613,17 +616,34 @@ class PagePlaybackState extends State<PagePlayback> {
     );
   }
 
-  Future<void> _toggleFavorite() async {
+  Future<void> _toggleFavorite({bool asPrivate = false}) async {
     final source = _source;
     final player = _player;
     final store = widget.favorites;
     if (source == null || player == null) return;
+    final connection = widget.serverConnection;
     if (_remoteFavoriteId(source, player) case final id?) {
-      await widget.serverConnection!.removePlaybackFavorite(id, source);
+      if (asPrivate) {
+        final local = store.items
+            .where((video) => video.source == source)
+            .firstOrNull;
+        await connection!.setPrivate(local ?? serverCard(id, _title), true);
+      } else {
+        await connection!.removePlaybackFavorite(id, source);
+      }
       return;
     }
     if (store.contains(source)) {
-      setState(() => store.remove(source));
+      if (asPrivate) {
+        final local = store.items.firstWhere((video) => video.source == source);
+        if (connection != null) {
+          await connection.setPrivate(local, true);
+        } else {
+          store.setPrivate(source, true);
+        }
+      } else {
+        setState(() => store.remove(source));
+      }
       return;
     }
     final state = player.state;
@@ -642,6 +662,7 @@ class PagePlaybackState extends State<PagePlayback> {
       _title,
       page: _sourcePage,
       details: details,
+      isPrivate: asPrivate,
       mediaVerified: (state.videoParams.w ?? state.videoParams.dw ?? 0) > 0,
     );
     setState(() => store.add(record));
@@ -844,7 +865,13 @@ class PagePlaybackState extends State<PagePlayback> {
       onPlaybackIntent: _inlineMedia == null
           ? null
           : (play) => _wantsPlay = play,
-      onFavorite: () => unawaited(_toggleFavorite()),
+      onSavePrivate:
+          widget.showFavoriteControl && widget.serverConnection?.busy != true
+          ? () => unawaited(_toggleFavorite(asPrivate: true))
+          : null,
+      onFavorite: widget.showFavoriteControl
+          ? () => unawaited(_toggleFavorite())
+          : null,
     );
   }
 
