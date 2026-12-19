@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'browser_history.dart';
 import 'favorite_details_dialog.dart';
 import 'favorite_tile.dart';
@@ -172,21 +173,27 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final textScaler = MediaQuery.textScalerOf(context);
+            final bodySize = AppType.body.fontSize ?? 14;
             final compact =
                 constraints.maxWidth < 750 ||
-                MediaQuery.textScalerOf(context).scale(14) > 17;
+                textScaler.scale(bodySize) > bodySize * 1.2;
             final width = math.min(constraints.maxWidth, 1190.0);
             final gutter = compact ? 16.0 : 34.0;
             final gap = compact ? 12.0 : 20.0;
             final columns = width - 2 * gutter < 235 ? 1 : (compact ? 2 : 3);
             final coverWidth =
                 (width - 2 * gutter - (columns - 1) * gap) / columns;
-            final textScaler = MediaQuery.textScalerOf(context);
+            final titleLine = AppType.lineExtent(
+              textScaler,
+              AppType.favoriteTitle(compact),
+            );
+            final sourceLine = AppType.lineExtent(
+              textScaler,
+              AppType.favoriteSource(compact),
+            );
             final tileHeight =
-                coverWidth * 9 / 16 +
-                16 +
-                2.44 * textScaler.scale(FavoriteTile.titleSize(compact)) +
-                1.2 * textScaler.scale(FavoriteTile.sourceSize(compact));
+                coverWidth * 9 / 16 + 16 + 2 * titleLine + sourceLine;
             final insets = EdgeInsets.symmetric(horizontal: gutter);
             return Center(
               child: SizedBox(
@@ -280,10 +287,7 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                                   _query.text.trim().isEmpty
                                       ? 'No favorites yet'
                                       : 'No matching videos',
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  style: AppType.emptyTitle,
                                 ),
                                 const SizedBox(height: 4),
                                 Text(

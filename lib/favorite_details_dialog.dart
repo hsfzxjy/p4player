@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'browser_history.dart';
 import 'player_chrome.dart';
 import 'server_connection/favorite_sync.dart';
@@ -82,10 +83,7 @@ class _FavoriteDetailsDialogState extends State<FavoriteDetailsDialog> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          remote?.title ?? video.title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
+        Text(remote?.title ?? video.title, style: AppType.section),
         if (width != null && height != null || duration != null) ...[
           const SizedBox(height: 12),
           Wrap(
@@ -144,7 +142,7 @@ class _FavoriteDetailsDialogState extends State<FavoriteDetailsDialog> {
           const SizedBox(height: 16),
           const Divider(size: 1),
           const SizedBox(height: 12),
-          const Text('Context', style: TextStyle(fontWeight: FontWeight.w600)),
+          Text('Context', style: AppType.label),
           for (final paragraph in details.context)
             Padding(
               padding: const EdgeInsets.only(top: 8),

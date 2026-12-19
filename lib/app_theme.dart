@@ -2,6 +2,8 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 
+import 'app_typography.dart';
+
 const windowsUiFontFamily = 'P4Player Noto Sans SC';
 const windowsUiFontAsset = 'fonts/NotoSansSC.ttf';
 
@@ -68,6 +70,7 @@ class AppPalette {
   FluentThemeData get theme => FluentThemeData(
     brightness: brightness,
     fontFamily: appUiFontFamily,
+    typography: AppType.windows ? AppType.fluent(brightness) : null,
     accentColor: Colors.blue,
     scaffoldBackgroundColor: background,
   );

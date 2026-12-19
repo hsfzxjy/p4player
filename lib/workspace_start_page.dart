@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
 
 class WorkspaceStartPage extends StatelessWidget {
   const WorkspaceStartPage({
@@ -23,16 +24,37 @@ class WorkspaceStartPage extends StatelessWidget {
         0.0,
         128.0,
       );
-      final accent = AppPalette.of(context).accent;
+      final palette = AppPalette.of(context);
+      final accent = palette.accent;
+      final desktopStyle = ButtonStyle(
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(8)),
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.isPressed
+              ? palette.addressFocused
+              : states.isHovered
+              ? palette.addressIdle
+              : palette.surface,
+        ),
+        shape: WidgetStateProperty.resolveWith(
+          (states) => BeveledRectangleBorder(
+            borderRadius: const BorderRadius.only(topRight: Radius.circular(9)),
+            side: BorderSide(
+              color: states.isFocused ? accent : palette.separator,
+            ),
+          ),
+        ),
+      );
 
       Widget tile(String label, IconData icon, VoidCallback action) =>
           SizedBox.square(
             dimension: side,
             child: Button(
               onPressed: action,
-              style: const ButtonStyle(
-                padding: WidgetStatePropertyAll(EdgeInsets.all(8)),
-              ),
+              style: AppType.windows
+                  ? desktopStyle
+                  : const ButtonStyle(
+                      padding: WidgetStatePropertyAll(EdgeInsets.all(8)),
+                    ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -42,6 +64,7 @@ class WorkspaceStartPage extends StatelessWidget {
                   Flexible(
                     child: Text(
                       label,
+                      style: AppType.windows ? AppType.label : null,
                       textAlign: TextAlign.center,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app_theme.dart';
+import '../app_typography.dart';
 import 'pairing_qr.dart';
 import 'pairing_qr_image.dart';
 import 'pairing_qr_scanner.dart';
@@ -187,8 +188,9 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
           if (server.loading)
             const ProgressBar()
           else if (!server.hasProfile) ...[
-            const Text('Create a library on your own P4Player server.'),
-            const SizedBox(height: 8),
+            if (!AppType.windows)
+              const Text('Create a library on your own P4Player server.'),
+            if (!AppType.windows) const SizedBox(height: 8),
             TextBox(
               key: const ValueKey('server-origin'),
               controller: origin,
@@ -226,10 +228,12 @@ class _ConnectionSettingsState extends State<ConnectionSettings> {
             const SizedBox(height: 12),
             const Divider(size: 1),
             const SizedBox(height: 10),
-            const Text(
-              'Pair with an existing library using a code from its owner.',
-            ),
-            const SizedBox(height: 8),
+            if (!AppType.windows) ...[
+              const Text(
+                'Pair with an existing library using a code from its owner.',
+              ),
+              const SizedBox(height: 8),
+            ],
             TextBox(
               key: const ValueKey('server-pairing-code'),
               controller: pairing,

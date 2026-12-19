@@ -1,10 +1,12 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'app_settings.dart';
 import 'controls.dart';
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'server_connection/connection_settings.dart';
 import 'server_connection/server_connection.dart';
 
@@ -65,23 +67,28 @@ class _SettingsPageState extends State<SettingsPage> {
     return KeyEventResult.handled;
   }
 
-  Widget section(String title, List<Widget> rows) => Padding(
-    padding: const EdgeInsets.only(bottom: 20),
+  Widget section(String title, List<Widget> rows, {IconData? icon}) => Padding(
+    padding: EdgeInsets.only(bottom: AppType.windows ? 16 : 20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Text(
-            title,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          child: Row(
+            children: [
+              if (AppType.windows && icon != null) ...[
+                Icon(icon, size: 18, color: AppPalette.of(context).accent),
+                const SizedBox(width: 8),
+              ],
+              Flexible(child: Text(title, style: AppType.section)),
+            ],
           ),
         ),
         DecoratedBox(
           decoration: BoxDecoration(
             color: AppPalette.of(context).surface,
             border: Border.all(color: AppPalette.of(context).separator),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppType.windows ? 5 : 8),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -90,7 +97,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 for (var i = 0; i < rows.length; i++) ...[
                   if (i > 0) const Divider(size: 1),
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    padding: EdgeInsets.symmetric(
+                      vertical: AppType.windows ? 8 : 11,
+                    ),
                     child: rows[i],
                   ),
                 ],
@@ -113,9 +122,8 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: 3),
               Text(
                 description,
-                style: TextStyle(
+                style: AppType.caption.copyWith(
                   color: AppPalette.of(context).muted,
-                  fontSize: 12,
                 ),
               ),
             ],
@@ -202,27 +210,32 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
-              child: const Text(
-                'Settings',
-                style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600),
+            if (!AppType.windows) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
+                child: Text('Settings', style: AppType.page),
               ),
-            ),
-            const Divider(size: 1),
+              const Divider(size: 1),
+            ],
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
+                    constraints: BoxConstraints(
+                      maxWidth: AppType.windows ? 720 : 640,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (AppType.windows) ...[
+                          Text('Settings', style: AppType.page),
+                          const SizedBox(height: 16),
+                        ],
                         if (widget.connection case final server?)
                           section('Server connection', [
                             ConnectionSettings(connection: server),
-                          ]),
+                          ], icon: system.FluentIcons.cloud_20_regular),
                         section('Appearance', [
                           row(
                             'Night mode',
@@ -237,7 +250,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ),
                             ),
-                            description: 'Switch from the default day colors to a dark interface.',
+                            description: AppType.windows ? null : 'Switch from the default day colors to a dark interface.',
                           ),
                           row(
                             'Enable animations',
@@ -251,9 +264,11 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                               ),
                             ),
-                            description: 'Turn off interface transitions and show or hide playback controls instantly.',
+                            description: AppType.windows
+                                ? null
+                                : 'Animate interface transitions.',
                           ),
-                        ]),
+                        ], icon: system.FluentIcons.color_20_regular),
                         section('Playback', [
                           option<int>(
                             'Seek step',
@@ -262,7 +277,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             (value) => '$value s',
                             (value) => controls.seekSeconds = value,
                           ),
-                        ]),
+                        ], icon: system.FluentIcons.play_circle_20_regular),
                         if (defaultTargetPlatform ==
                             TargetPlatform.windows) ...[
                           section('Mouse', [
@@ -278,7 +293,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               controls.mouseDoubleTap,
                               (value) => controls.mouseDoubleTap = value,
                             ),
-                          ]),
+                          ], icon: system.FluentIcons.cursor_20_regular),
                           section('Keyboard shortcuts', [
                             for (final action in PlayerAction.values)
                               row(
@@ -308,7 +323,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                   color: AppPalette.of(context).error,
                                 ),
                               ),
-                          ]),
+                          ], icon: system.FluentIcons.keyboard_20_regular),
                         ] else
                           section('Touch gestures', [
                             option<double>(

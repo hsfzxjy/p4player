@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
 
 class BrowserNotice extends StatelessWidget {
   const BrowserNotice({
@@ -52,7 +53,7 @@ class BrowserNotice extends StatelessWidget {
                       liveRegion: true,
                       child: Text(
                         message,
-                        style: TextStyle(fontSize: 12, color: foreground),
+                        style: AppType.caption.copyWith(color: foreground),
                       ),
                     ),
                   ),

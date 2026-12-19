@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'browser_history.dart';
 import 'player_chrome.dart';
 import 'video_details.dart';
@@ -26,9 +27,6 @@ class FavoriteTile extends StatefulWidget {
   final VoidCallback? onDetails, onMove;
   final bool isPrivate;
   final VoidCallback? onOpenSource, onRemove;
-
-  static double titleSize(bool compact) => compact ? 14 : 17;
-  static double sourceSize(bool compact) => compact ? 12 : 14;
 
   @override
   State<FavoriteTile> createState() => _FavoriteTileState();
@@ -139,10 +137,8 @@ class _FavoriteTileState extends State<FavoriteTile> {
                                     ),
                                     child: Text(
                                       clockText(duration),
-                                      style: const TextStyle(
-                                        fontSize: 12,
+                                      style: AppType.coverTime.copyWith(
                                         color: Colors.white,
-                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
@@ -159,10 +155,7 @@ class _FavoriteTileState extends State<FavoriteTile> {
                       video.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        height: 1.22,
-                        fontSize: FavoriteTile.titleSize(compact),
-                        fontWeight: FontWeight.w600,
+                      style: AppType.favoriteTitle(compact).copyWith(
                         color: states.isHovered ? palette.accent : null,
                       ),
                     ),
@@ -174,11 +167,8 @@ class _FavoriteTileState extends State<FavoriteTile> {
                       source,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        height: 1.2,
-                        fontSize: FavoriteTile.sourceSize(compact),
-                        color: palette.muted,
-                      ),
+                      style: AppType.favoriteSource(compact)
+                          .copyWith(color: palette.muted),
                     ),
                   ),
                 ],

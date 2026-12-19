@@ -7,6 +7,7 @@ import 'browser_history.dart';
 import 'player_chrome.dart';
 import 'workspace_address_suggestions.dart';
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'workspace_tab_chrome.dart';
 
 class WorkspaceAddressBar extends StatefulWidget {
@@ -278,6 +279,7 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
               child: TextBox(
                 key: const ValueKey('workspace-address'),
                 controller: input,
+                style: widget.mobile ? null : AppType.address,
                 decoration: WidgetStateProperty.resolveWith(
                   (states) => BoxDecoration(
                     color: states.isFocused
@@ -445,11 +447,8 @@ class _WorkspaceAddressBarState extends State<WorkspaceAddressBar> {
                                 ),
                                 child: Text(
                                   videoCount > 99 ? '99+' : '$videoCount',
-                                  style: TextStyle(
+                                  style: AppType.badge.copyWith(
                                     color: palette.surface,
-                                    fontSize: 9,
-                                    height: 1.2,
-                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ),
@@ -591,7 +590,7 @@ class MobileWorkspaceBar extends StatelessWidget {
                 ),
                 child: Text(
                   count > 99 ? '99+' : '$count',
-                  style: const TextStyle(fontSize: 11),
+                  style: AppType.tabCount,
                 ),
               ),
             ),

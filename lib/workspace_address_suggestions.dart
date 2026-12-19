@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 
 import 'address_history_match.dart';
 import 'app_theme.dart';
+import 'app_typography.dart';
 
 class WorkspaceAddressSuggestions extends StatelessWidget {
   const WorkspaceAddressSuggestions({
@@ -26,7 +27,16 @@ class WorkspaceAddressSuggestions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final rowHeight = mobile ? 40.0 : 34.0;
+    final rowHeight = mobile
+        ? 40.0
+        : math.max(
+            34.0,
+            AppType.lineExtent(
+                  MediaQuery.textScalerOf(context),
+                  AppType.desktopLabel,
+                ) +
+                10,
+          );
     final radius = BorderRadius.circular(mobile ? 0 : 5);
     return DecoratedBox(
       key: const ValueKey('workspace-address-suggestions'),
@@ -70,6 +80,9 @@ class WorkspaceAddressSuggestions extends StatelessWidget {
                                       flex: 5,
                                       child: Text(
                                         title,
+                                        style: AppType.windows
+                                            ? AppType.label
+                                            : null,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
@@ -82,9 +95,8 @@ class WorkspaceAddressSuggestions extends StatelessWidget {
                                       suggestions[i].address.toString(),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
+                                      style: AppType.caption.copyWith(
                                         color: palette.muted,
-                                        fontSize: 12,
                                       ),
                                     ),
                                   ),

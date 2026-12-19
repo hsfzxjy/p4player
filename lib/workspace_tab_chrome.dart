@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 
 import 'player_chrome.dart';
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'workspace_navigation.dart';
 
 class DesktopTabStrip extends StatefulWidget {
@@ -130,8 +131,10 @@ class _DesktopTabStripState extends State<DesktopTabStrip> {
                                       maxLines: 1,
                                       softWrap: false,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w500,
+                                      style: AppType.tabTitle(active).copyWith(
+                                        color: AppType.windows && !active
+                                            ? palette.muted
+                                            : null,
                                       ),
                                     ),
                                   ),
@@ -209,8 +212,8 @@ class TabListPanel extends StatelessWidget {
         borderRadius: mobile ? BorderRadius.zero : BorderRadius.circular(12),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x99000000),
-            blurRadius: 18,
+            color: Color(0x55000000),
+            blurRadius: 14,
             offset: Offset(0, 4),
           ),
         ],
@@ -247,11 +250,15 @@ class TabListPanel extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: active ? palette.surface : palette.chrome,
+                color: AppType.windows
+                    ? (active ? palette.addressFocused : Colors.transparent)
+                    : (active ? palette.surface : palette.chrome),
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: active ? palette.accent : palette.separator,
-                ),
+                border: AppType.windows
+                    ? null
+                    : Border.all(
+                        color: active ? palette.accent : palette.separator,
+                      ),
               ),
               child: Row(
                 children: [
@@ -276,8 +283,7 @@ class TabListPanel extends StatelessWidget {
                                 '${index + 1}',
                                 key: const ValueKey('tab-list-number'),
                                 textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
+                                style: AppType.caption.copyWith(
                                   color: palette.muted,
                                 ),
                               ),
@@ -293,7 +299,7 @@ class TabListPanel extends StatelessWidget {
                                     maxLines: 1,
                                     softWrap: false,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 14),
+                                    style: AppType.tabListTitle,
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
@@ -302,8 +308,7 @@ class TabListPanel extends StatelessWidget {
                                     maxLines: 1,
                                     softWrap: false,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
+                                    style: AppType.tabListAddress.copyWith(
                                       color: palette.muted,
                                     ),
                                   ),
@@ -365,8 +370,11 @@ class _DashedTabBorder extends CustomPainter {
       oldDelegate.color != color;
 }
 
-double compactDesktopChromeHeight(BuildContext context) =>
-    34.0 + 1.5 * math.max(0.0, MediaQuery.textScalerOf(context).scale(14) - 14);
+double compactDesktopChromeHeight(BuildContext context) => math.max(
+  34,
+  AppType.lineExtent(MediaQuery.textScalerOf(context), AppType.desktopAddress) +
+      16,
+);
 
 const compactChromeIconStyle = ButtonStyle(
   padding: WidgetStatePropertyAll(

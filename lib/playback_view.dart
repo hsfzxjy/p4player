@@ -16,6 +16,7 @@ import 'playback_bar.dart';
 import 'playback_cache.dart';
 import 'player_chrome.dart';
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'app_motion.dart';
 import 'touch_seek_drag.dart';
 
@@ -667,12 +668,9 @@ class _PlaybackViewState extends State<PlaybackView> {
                       color: AppPalette.of(context).accent,
                     ),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       'Open a video to start',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: AppType.playerEmptyTitle,
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -748,7 +746,7 @@ class _PlaybackViewState extends State<PlaybackView> {
                               ),
                               child: Text(
                                 preview == null ? hint! : clockText(preview!),
-                                style: const TextStyle(fontSize: 20),
+                                style: AppType.playbackHint,
                               ),
                             ),
                           ),

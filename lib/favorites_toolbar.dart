@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
+import 'player_chrome.dart';
 
 class FavoritesToolbar extends StatelessWidget {
   const FavoritesToolbar({
@@ -32,14 +34,31 @@ class FavoritesToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final muted = TextStyle(fontSize: compact ? 12 : 14, color: palette.muted);
+    final muted = AppType.favoritesCount(compact)
+        .copyWith(color: palette.muted);
     final sortDefault = serverResults ? 'Search relevance' : 'Recently saved';
+    const alphaSort = 'Title A–Z';
+    final sortLabel = byTitle ? alphaSort : sortDefault;
     final sort = DropDownButton(
-      title: Text(byTitle ? 'Title A–Z' : sortDefault),
+      title: AppType.windows
+          ? AppTooltip(
+              message: 'Sort: $sortLabel',
+              child: Icon(
+                system.FluentIcons.arrow_sort_20_regular,
+                size: 16,
+                semanticLabel: 'Sort: $sortLabel',
+              ),
+            )
+          : Text(sortLabel),
       items: [
-        MenuFlyoutItem(text: Text(sortDefault), onPressed: () => onSort(false)),
         MenuFlyoutItem(
-          text: const Text('Title A–Z'),
+          text: Text(sortDefault),
+          selected: AppType.windows && !byTitle,
+          onPressed: () => onSort(false),
+        ),
+        MenuFlyoutItem(
+          text: const Text(alphaSort),
+          selected: AppType.windows && byTitle,
           onPressed: () => onSort(true),
         ),
       ],
@@ -54,10 +73,7 @@ class FavoritesToolbar extends StatelessWidget {
           isPrivate ? 'Private favorites' : 'Favorites',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: compact ? 25 : 32,
-            fontWeight: FontWeight.w600,
-          ),
+          style: AppType.favoritesHeading(compact),
         ),
         const SizedBox(height: 6),
         Text(countText, style: muted),

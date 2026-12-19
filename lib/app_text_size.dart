@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'app_typography.dart';
+
 class AppTextSize extends StatelessWidget {
   const AppTextSize({super.key, required this.child, this.compact = true});
 
@@ -8,6 +10,7 @@ class AppTextSize extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (AppType.windows) return child;
     final media = MediaQuery.of(context);
     final current = media.textScaler;
     final system = current is _CompactTextScaler ? current.system : current;

@@ -10,6 +10,7 @@ import 'favorite_playback_button.dart';
 import 'playback_cache.dart';
 import 'player_chrome.dart';
 import 'app_theme.dart';
+import 'app_typography.dart';
 
 class PlaybackBar extends StatelessWidget {
   const PlaybackBar({
@@ -121,7 +122,7 @@ class PlaybackBar extends StatelessWidget {
               const SizedBox(width: 4),
               Text(
                 '${clockText(position)} / ${clockText(duration)}',
-                style: const TextStyle(fontSize: 12),
+                style: AppType.playbackTime,
               ),
               const Spacer(),
               if (width >= 435)

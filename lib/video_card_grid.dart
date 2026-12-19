@@ -4,6 +4,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'app_theme.dart';
+import 'app_typography.dart';
 import 'player_chrome.dart';
 import 'video_details.dart';
 import 'video_cover.dart';
@@ -164,9 +165,8 @@ class _VideoCard extends StatelessWidget {
                                     ),
                                     child: Text(
                                       badge,
-                                      style: const TextStyle(
+                                      style: AppType.videoCardBadge.copyWith(
                                         color: Colors.white,
-                                        fontSize: 11,
                                       ),
                                     ),
                                   ),
@@ -186,10 +186,7 @@ class _VideoCard extends StatelessWidget {
                           video.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 12,
-                          ),
+                          style: AppType.videoCardTitle,
                         ),
                       ),
                     ),
