@@ -124,8 +124,10 @@ The example assumes an operator-provided SSH forward on that exact host-side loo
 Use a disposable emulator with a debug build installed and an ordinary local
 seekable video of at least 30 seconds. For example, generate a synthetic MP4
 with FFmpeg. Copy it into the debug app's files directory, then pass the path
-with P4PLAYER_TAP_FIXTURE. The test exercises actual playback and seeking
-with animations both enabled and disabled.
+with P4PLAYER_TAP_FIXTURE. With animations both enabled and disabled, the
+test exercises actual playback and seeking and checks that single taps near
+the top, middle, and bottom reveal hidden controls. When the bar is visible,
+its play button must still receive the tap.
 
 ```powershell
 ffmpeg -f lavfi -i testsrc2=size=160x90:rate=15 -t 35 -c:v libx264 -pix_fmt yuv420p _private/double-tap-fixture.mp4

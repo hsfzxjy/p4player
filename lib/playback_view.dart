@@ -612,18 +612,20 @@ class _PlaybackViewState extends State<PlaybackView> {
     final state = player.state;
     return Align(
       alignment: Alignment.bottomCenter,
-      child: MouseRegion(
-        onEnter: (_) {
-          hovering = visible;
-          if (hovering) cancelControlsTimer();
-        },
-        onExit: (_) {
-          if (!hovering) return;
-          hovering = false;
-          revealControls();
-        },
-        child: IgnorePointer(
-          ignoring: !visible,
+      // The hover region also participates in hit testing. When hidden,
+      // ignore the whole bar so taps can reach the video underneath.
+      child: IgnorePointer(
+        ignoring: !visible,
+        child: MouseRegion(
+          onEnter: (_) {
+            hovering = visible;
+            if (hovering) cancelControlsTimer();
+          },
+          onExit: (_) {
+            if (!hovering) return;
+            hovering = false;
+            revealControls();
+          },
           child: AnimatedOpacity(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
@@ -774,9 +776,11 @@ class _PlaybackViewState extends State<PlaybackView> {
                         ),
                       if (widget.error case final String message)
                         Center(
-                          child: Text(
-                            message,
-                            style: const TextStyle(color: Color(0xffffaaa7)),
+                          child: IgnorePointer(
+                            child: Text(
+                              message,
+                              style: const TextStyle(color: Color(0xffffaaa7)),
+                            ),
                           ),
                         ),
                       if (!widget.locked) overlay(size.width),
