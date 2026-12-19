@@ -137,21 +137,22 @@ func (s *State) apply(op operation, digest string) (string, []Change, *Error) {
 			return "", nil, e("tenant_quota_exceeded", "catalog item limit reached")
 		}
 		var p struct {
-			Title      string      `json:"title"`
-			Visibility *string     `json:"visibility"`
-			PageURL    *string     `json:"page_url"`
-			DurationMS *string     `json:"duration_ms"`
-			Resolution *Resolution `json:"resolution"`
+			Title      string          `json:"title"`
+			Visibility json.RawMessage `json:"visibility"`
+			PageURL    *string         `json:"page_url"`
+			DurationMS *string         `json:"duration_ms"`
+			Resolution *Resolution     `json:"resolution"`
 		}
 		if decodeOne(op.Payload, &p) != nil || !validText(p.Title, 1024, 4096) {
 			return "", nil, invalidPayload()
 		}
 		if p.Visibility != nil {
-			if !ValidVisibility(*p.Visibility) {
+			var value string
+			if json.Unmarshal(p.Visibility, &value) != nil || !ValidVisibility(value) {
 				return "", nil, invalidPayload()
 			}
 			if original == nil {
-				v.Visibility = *p.Visibility
+				v.Visibility = value
 			}
 		}
 		if p.PageURL != nil {

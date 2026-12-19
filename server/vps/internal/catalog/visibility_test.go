@@ -82,3 +82,11 @@ func TestMergeCannotExposePrivateMetadata(t *testing.T) {
 		t.Fatal("private alias did not resolve")
 	}
 }
+
+func TestVideoUpsertRejectsNullVisibility(t *testing.T) {
+	var s State
+	got := push(t, &s, "device-a", rawOp("create", "video.upsert", firstID, map[string]any{"title": "Test", "visibility": nil}))[0]
+	if got.Status != "rejected" || got.Code != "invalid_payload" || s.Seq != 0 || len(s.Videos) != 0 {
+		t.Fatalf("explicit null visibility was not rejected cleanly: %+v", got)
+	}
+}
