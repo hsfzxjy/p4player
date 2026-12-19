@@ -31,9 +31,7 @@ void main() {
       final private = find.byWidgetPredicate(
         (w) => w is AppTooltip && w.message == 'Save to private favorites',
       );
-      final highlighted = find.byIcon(
-        system.FluentIcons.star_checkmark_20_regular,
-      );
+      final highlighted = find.byIcon(system.FluentIcons.star_20_filled);
       await render();
       expect(
         find.byIcon(system.FluentIcons.lock_closed_12_filled),

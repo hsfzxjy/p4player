@@ -22,7 +22,7 @@ class FavoritePlaybackButton extends StatelessWidget {
     children: [
       actionIcon(
         favorite
-            ? system.FluentIcons.star_checkmark_20_regular
+            ? system.FluentIcons.star_20_filled
             : system.FluentIcons.star_20_regular,
         favorite ? 'Remove ordinary favorite' : 'Save to ordinary favorites',
         onToggle,
@@ -41,7 +41,7 @@ class FavoritePlaybackButton extends StatelessWidget {
               children: [
                 Icon(
                   privateFavorite
-                      ? system.FluentIcons.star_checkmark_20_regular
+                      ? system.FluentIcons.star_20_filled
                       : system.FluentIcons.star_20_regular,
                   size: 18,
                 ),
