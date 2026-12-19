@@ -41,7 +41,7 @@ class ServerConnection extends ChangeNotifier {
   final ConnectionSession session;
   late final Future<void> ready;
   FavoriteSync? _favorites;
-  FavoritePlaybackIndex? _playbackFavorites;
+  FavoritePlaybackIndex? _playbackFavorites, _privatePlaybackFavorites;
   bool loading = true, busy = false, _disposed = false;
   String? message;
   bool hasError = false;
@@ -96,6 +96,7 @@ class ServerConnection extends ChangeNotifier {
 
   void _changed() {
     _playbackFavorites = null;
+    _privatePlaybackFavorites = null;
     if (!_disposed) notifyListeners();
   }
 
@@ -294,17 +295,50 @@ class ServerConnection extends ChangeNotifier {
     );
   }
 
-  FavoritePlaybackIndex _buildPlaybackIndex(FavoriteSync sync) {
+  bool isPrivateFavoriteForPlayback({
+    required String source,
+    Uri? page,
+    required String title,
+    Duration? duration,
+    String? openedFavoriteId,
+    bool isOnlyWebVideo = false,
+  }) {
+    if (favorites.isPrivateFavorite(source)) return true;
+    final sync = _favorites;
+    if (sync == null) return false;
+    final index = _privatePlaybackFavorites ??= _buildPlaybackIndex(
+      sync,
+      private: true,
+    );
+    return index.match(
+          source: source,
+          page: page,
+          title: title,
+          duration: duration,
+          openedFavoriteId: openedFavoriteId,
+          isOnlyWebVideo: isOnlyWebVideo,
+        ) !=
+        null;
+  }
+
+  FavoritePlaybackIndex _buildPlaybackIndex(
+    FavoriteSync sync, {
+    bool private = false,
+  }) {
     final localPrivateIds = favorites.privateItems
         .map(sync.serverIdForCard)
         .whereType<String>()
         .toSet();
     return FavoritePlaybackIndex(
-      sync.activePlaybackRecords().where(
-        (record) =>
-            !localPrivateIds.contains(record.videoId) &&
-            !record.aliases.any(localPrivateIds.contains),
-      ),
+      sync
+          .activePlaybackRecords(includePrivate: private)
+          .where(
+            (record) =>
+                (sync.isPrivateForId(record.videoId) ||
+                    localPrivateIds.contains(record.videoId) ||
+                    record.aliases.any(localPrivateIds.contains)) ==
+                private,
+          ),
     );
   }
 

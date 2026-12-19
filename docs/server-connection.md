@@ -113,10 +113,11 @@ screen lock or Windows Hello first if local verification is unavailable.
 If Windows does not show a verification prompt, set up a Windows Hello PIN
 under Windows Settings → Accounts → Sign-in options.
 Use a favorite's action menu to move it between ordinary and private favorites.
-To save directly to the private scope, right-click the player's star on desktop
-or long-press it on a touchscreen. A normal click still saves an ordinary favorite.
-If the video is already private on this device, a normal click does not change its
-visibility. The player explains that visibility is managed in Private favorites.
+The player has an ordinary star and a separate star with a lock for Private
+favorites. Each shows the saved state of the video currently playing. A private
+star does not add the title, thumbnail or URL to the locked ordinary list.
+If a video is already private, the ordinary star does not make it public.
+Unlock Private favorites to move it back or remove it.
 Use **Lock private favorites**, or leave the app, to close the private view
 and its open pages. The app always starts locked.
 

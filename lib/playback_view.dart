@@ -39,12 +39,14 @@ class PlaybackView extends StatefulWidget {
     this.onPlaybackIntent,
     required this.error,
     required this.favorite,
+    this.privateFavorite = false,
     required this.onFullscreen,
     required this.onFavorite,
     this.onSavePrivate,
   });
 
   final Player player;
+  final bool privateFavorite;
   final VideoController controller;
   final ControlSettings settings;
   final FocusNode focusNode;
@@ -54,7 +56,7 @@ class PlaybackView extends StatefulWidget {
   final Future<void> Function()? onToggleLock;
   final VoidCallback onFullscreen;
   final Future<String?> Function()? onFavorite;
-  final VoidCallback? onSavePrivate;
+  final Future<String?> Function()? onSavePrivate;
   final ValueChanged<bool>? onPlaybackIntent;
 
   @override
@@ -289,6 +291,16 @@ class _PlaybackViewState extends State<PlaybackView> {
     } else if (visible) {
       setState(() => visible = false);
     }
+  }
+
+  VoidCallback? _favoriteAction(Future<String?> Function()? action) {
+    if (action == null) return null;
+    return () async {
+      final feedback = await action();
+      if (feedback != null && mounted && widget.active) {
+        notify(feedback, duration: const Duration(seconds: 4));
+      }
+    };
   }
 
   void notify(
@@ -628,17 +640,11 @@ class _PlaybackViewState extends State<PlaybackView> {
               rate: state.rate,
               volume: state.volume,
               favorite: widget.favorite,
+              privateFavorite: widget.privateFavorite,
               full: widget.full,
               onAction: invoke,
-              onFavorite: widget.onFavorite == null
-                  ? null
-                  : () async {
-                      final feedback = await widget.onFavorite!();
-                      if (feedback != null && mounted && widget.active) {
-                        notify(feedback, duration: const Duration(seconds: 4));
-                      }
-                    },
-              onSavePrivate: widget.onSavePrivate,
+              onFavorite: _favoriteAction(widget.onFavorite),
+              onSavePrivate: _favoriteAction(widget.onSavePrivate),
               onRate: (value) => rateTo(value),
               onPreview: (value) => setState(() => preview = value),
               onSeek: (value) {

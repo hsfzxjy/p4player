@@ -616,13 +616,31 @@ class PagePlaybackState extends State<PagePlayback> {
     );
   }
 
+  bool _isPrivateFavorite(String source, Player player) {
+    if (_probeMuted) return false;
+    return widget.favorites.isPrivateFavorite(source) ||
+        (widget.serverConnection?.isPrivateFavoriteForPlayback(
+              source: source,
+              page: _sourcePage,
+              title: _title,
+              duration: player.state.duration > Duration.zero
+                  ? player.state.duration
+                  : _details.duration,
+              openedFavoriteId: widget.openedFavoriteId,
+              isOnlyWebVideo: _onlyWebVideo,
+            ) ??
+            false);
+  }
+
   Future<String?> _toggleFavorite({bool asPrivate = false}) async {
     final source = _source;
     final player = _player;
     final store = widget.favorites;
     if (source == null || player == null) return null;
-    if (!asPrivate && store.isPrivateFavorite(source)) {
-      return 'Not added to ordinary favorites. Manage visibility in Private favorites.';
+    if (_isPrivateFavorite(source, player)) {
+      return asPrivate
+          ? 'Already saved privately. Manage it in Private favorites.'
+          : 'Not added to ordinary favorites. Manage visibility in Private favorites.';
     }
     final connection = widget.serverConnection;
     if (_remoteFavoriteId(source, player) case final id?) {
@@ -846,6 +864,8 @@ class PagePlaybackState extends State<PagePlayback> {
       return Center(child: Text(_error ?? 'Opening video…'));
     }
     final source = _source;
+    final privateFavorite =
+        source != null && _isPrivateFavorite(source, player);
     return PlaybackView(
       key: ObjectKey(player),
       active: widget.active,
@@ -863,17 +883,17 @@ class PagePlaybackState extends State<PagePlayback> {
       onToggleLock: Platform.isAndroid && _full ? _toggleFullscreenLock : null,
       error: _error,
       favorite:
-          widget.favorites.contains(source) ||
-          (source != null && _remoteFavoriteId(source, player) != null),
+          !privateFavorite &&
+          (widget.favorites.contains(source) ||
+              (source != null && _remoteFavoriteId(source, player) != null)),
+      privateFavorite: privateFavorite,
       onFullscreen: toggleFullscreen,
       onPlaybackIntent: _inlineMedia == null
           ? null
           : (play) => _wantsPlay = play,
       onSavePrivate:
           widget.showFavoriteControl && widget.serverConnection?.busy != true
-          ? () async {
-              await _toggleFavorite(asPrivate: true);
-            }
+          ? () => _toggleFavorite(asPrivate: true)
           : null,
       onFavorite: widget.showFavoriteControl ? _toggleFavorite : null,
     );

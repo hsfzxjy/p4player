@@ -3,64 +3,61 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart' as system;
 
 import 'player_chrome.dart';
 
-class FavoritePlaybackButton extends StatefulWidget {
+class FavoritePlaybackButton extends StatelessWidget {
   const FavoritePlaybackButton({
     super.key,
     required this.favorite,
+    required this.privateFavorite,
     required this.onToggle,
     this.onSavePrivate,
   });
 
-  final bool favorite;
+  final bool favorite, privateFavorite;
   final VoidCallback onToggle;
   final VoidCallback? onSavePrivate;
 
   @override
-  State<FavoritePlaybackButton> createState() => _FavoritePlaybackButtonState();
-}
-
-class _FavoritePlaybackButtonState extends State<FavoritePlaybackButton> {
-  final _menu = FlyoutController();
-
-  @override
-  void dispose() {
-    _menu.dispose();
-    super.dispose();
-  }
-
-  Future<void> _showMenu() async {
-    if (_menu.isOpen || widget.onSavePrivate == null) return;
-    final selected = await _menu.showFlyout<bool>(
-      placementMode: FlyoutPlacementMode.topRight,
-      builder: (context) => MenuFlyout(
-        items: [
-          MenuFlyoutItem(
-            leading: const Icon(system.FluentIcons.folder_20_regular),
-            text: const Text('Save to Private favorites'),
-            closeAfterClick: false,
-            onPressed: () => Navigator.pop(context, true),
-          ),
-        ],
-      ),
-    );
-    if (mounted && selected == true) widget.onSavePrivate?.call();
-  }
-
-  @override
-  Widget build(BuildContext context) => FlyoutTarget(
-    controller: _menu,
-    child: GestureDetector(
-      onLongPress: widget.onSavePrivate == null ? null : _showMenu,
-      onSecondaryTapUp: widget.onSavePrivate == null
-          ? null
-          : (_) => _showMenu(),
-      child: actionIcon(
-        widget.favorite
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      actionIcon(
+        favorite
             ? system.FluentIcons.star_checkmark_20_regular
             : system.FluentIcons.star_20_regular,
-        'Toggle favorite',
-        widget.onToggle,
+        favorite ? 'Remove ordinary favorite' : 'Save to ordinary favorites',
+        onToggle,
       ),
-    ),
+      AppTooltip(
+        message: privateFavorite
+            ? 'Saved to private favorites'
+            : 'Save to private favorites',
+        child: IconButton(
+          onPressed: onSavePrivate,
+          icon: SizedBox(
+            width: 20,
+            height: 20,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Icon(
+                  privateFavorite
+                      ? system.FluentIcons.star_checkmark_20_regular
+                      : system.FluentIcons.star_20_regular,
+                  size: 18,
+                ),
+                Positioned(
+                  bottom: -1,
+                  right: -2,
+                  child: Icon(
+                    system.FluentIcons.lock_closed_12_filled,
+                    size: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ],
   );
 }

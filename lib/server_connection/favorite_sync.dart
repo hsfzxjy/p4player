@@ -172,7 +172,9 @@ class FavoriteSync {
   RemoteFavorite? cached(String id) =>
       RemoteFavorite.tryParse(_get(engine.records, id));
 
-  Iterable<RemoteFavorite> activePlaybackRecords() sync* {
+  Iterable<RemoteFavorite> activePlaybackRecords({
+    bool includePrivate = false,
+  }) sync* {
     final removed = _removals;
     final rejected = engine.rejected;
     final moves = _moves;
@@ -181,9 +183,10 @@ class FavoriteSync {
       final generation = record?.favoriteGeneration;
       if (record == null ||
           generation == null ||
-          record.isPrivate ||
-          moves.containsKey(record.videoId) ||
-          record.aliases.any(moves.containsKey)) {
+          (!includePrivate &&
+              (record.isPrivate ||
+                  moves.containsKey(record.videoId) ||
+                  record.aliases.any(moves.containsKey)))) {
         continue;
       }
       final removal = removed[record.videoId];

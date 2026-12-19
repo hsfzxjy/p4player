@@ -101,6 +101,7 @@ void main() {
     );
     expect(sync.visible([local]), isEmpty);
     expect(sync.activePlaybackRecords(), isEmpty);
+    expect(sync.activePlaybackRecords(includePrivate: true).single.videoId, id);
     expect(sync.visible([local], private: true).single.isPrivate, isTrue);
     expect(
       sync.visible([], private: true).single.source,

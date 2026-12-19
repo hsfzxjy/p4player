@@ -24,6 +24,7 @@ class PlaybackBar extends StatelessWidget {
     required this.rate,
     required this.volume,
     required this.favorite,
+    this.privateFavorite = false,
     required this.full,
     required this.onAction,
     required this.onRate,
@@ -34,6 +35,7 @@ class PlaybackBar extends StatelessWidget {
   });
 
   final double width, rate, volume;
+  final bool privateFavorite;
   final String title;
   final Duration position, duration;
   final bool playing, favorite, full, canSeek;
@@ -138,6 +140,7 @@ class PlaybackBar extends StatelessWidget {
               if (onFavorite case final toggle?)
                 FavoritePlaybackButton(
                   favorite: favorite,
+                  privateFavorite: privateFavorite,
                   onToggle: toggle,
                   onSavePrivate: onSavePrivate,
                 ),
