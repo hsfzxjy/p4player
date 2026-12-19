@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -50,10 +51,20 @@ class LocalConnectionStorage implements ConnectionStorage {
       throw const FormatException('Invalid secure profile size.');
     }
     final plaintext = await _transform('unprotect', await file.readAsBytes());
+    return decodeProfileBuffer(plaintext);
+  }
+
+  @visibleForTesting
+  static String decodeProfileBuffer(Uint8List plaintext) {
     try {
       return utf8.decode(plaintext);
     } finally {
-      plaintext.fillRange(0, plaintext.length, 0);
+      try {
+        plaintext.fillRange(0, plaintext.length, 0);
+      } on UnsupportedError {
+        // Flutter delivers platform replies as immutable views. The native
+        // source buffer is wiped after the reply is encoded.
+      }
     }
   }
 

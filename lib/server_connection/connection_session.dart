@@ -8,6 +8,15 @@ import 'connection_storage.dart';
 import 'recovery_card.dart';
 import 'connection_wire.dart' show canonicalJson;
 
+enum ConnectionRestoreStage { profileRead, profileDecode, federation, cache }
+
+class ConnectionRestoreFailure implements Exception {
+  const ConnectionRestoreFailure(this.stage, this.cause);
+
+  final ConnectionRestoreStage stage;
+  final Object cause;
+}
+
 /// Owns the persisted trust anchor; no access token is written to disk.
 class ConnectionSession {
   ConnectionSession(this.protocol, this.storage);
@@ -39,29 +48,36 @@ class ConnectionSession {
   Uri get origin => ConnectionProtocol.writerOrigin(profile!.federation);
 
   Future<void> restore() async {
-    final raw = await storage.readProfile();
-    if (raw == null) return;
-    final value = requireConnectionObject(jsonDecode(raw));
-    ConnectionProfile? restored;
-    if (value['attempt'] != null) {
-      _attempt = requireConnectionObject(value['attempt']);
-      if (value['active'] != null) {
-        restored = ConnectionProfile.fromJson(
-          requireConnectionObject(value['active']),
+    var stage = ConnectionRestoreStage.profileRead;
+    try {
+      final raw = await storage.readProfile();
+      if (raw == null) return;
+      stage = ConnectionRestoreStage.profileDecode;
+      final value = requireConnectionObject(jsonDecode(raw));
+      ConnectionProfile? restored;
+      if (value['attempt'] != null) {
+        _attempt = requireConnectionObject(value['attempt']);
+        if (value['active'] != null) {
+          restored = ConnectionProfile.fromJson(
+            requireConnectionObject(value['active']),
+          );
+        }
+      } else {
+        restored = ConnectionProfile.fromJson(value);
+      }
+      if (restored != null) {
+        stage = ConnectionRestoreStage.federation;
+        await protocol.verifyTrustedFederation(
+          federation: restored.federation,
+          charter: restored.charter,
+          ownerDelegations: restored.delegations,
+          federationHistory: restored.history,
         );
       }
-    } else {
-      restored = ConnectionProfile.fromJson(value);
+      profile = restored;
+    } catch (error) {
+      throw ConnectionRestoreFailure(stage, error);
     }
-    if (restored != null) {
-      await protocol.verifyTrustedFederation(
-        federation: restored.federation,
-        charter: restored.charter,
-        ownerDelegations: restored.delegations,
-        federationHistory: restored.history,
-      );
-    }
-    profile = restored;
   }
 
   Future<void> _saveAttempt(WireObject value) async {

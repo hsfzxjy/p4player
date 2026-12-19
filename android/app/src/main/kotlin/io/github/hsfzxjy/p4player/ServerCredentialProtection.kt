@@ -2,6 +2,7 @@ package io.github.hsfzxjy.p4player
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
@@ -46,15 +47,23 @@ internal object ServerCredentialProtection {
 
                 try {
                     val output = if (encrypt) protect(input) else unprotect(input)
-                    result.success(output)
+                    try {
+                        result.success(output)
+                    } finally {
+                        // MethodChannel encodes the reply synchronously. Wipe
+                        // our plaintext array, not Flutter's immutable reply.
+                        if (!encrypt) output.fill(0)
+                    }
                 } catch (_: InvalidCiphertext) {
                     result.error("invalid_ciphertext", null, null)
                 } catch (_: BadPaddingException) {
                     result.error("invalid_ciphertext", null, null)
                 } catch (_: MissingKey) {
                     result.error("credentials_key_missing", null, null)
-                } catch (_: Exception) {
-                    // Do not expose Android provider errors or credential bytes to Dart or logs.
+                } catch (error: Exception) {
+                    val operation = if (encrypt) "protect" else "unprotect"
+                    // Report only the error category, never the message or bytes.
+                    Log.w("P4PlayerCredentials", "$operation failed: ${error.javaClass.simpleName}")
                     result.error("credential_protection_unavailable", null, null)
                 } finally {
                     if (encrypt) input.fill(0)

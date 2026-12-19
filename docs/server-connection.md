@@ -129,6 +129,11 @@ attention. Click the upload or checkmark icon to sync. An unconnected,
 paused, or failed state opens Settings in a new tab. Sync status does not
 count local-only favorites that cannot be sent to a server.
 
+An existing pairing and its favorites cache reopen on app launch, even
+offline. If restore fails, Settings reports the failed stage (reading the
+profile, verifying the saved identity, or loading the cache) without
+printing credentials or favorite data. The stored profile is not cleared.
+
 Private favorites sync to newly updated paired clients in the same library;
 no second library or additional pairing is needed. Use **Sync favorites** to
 send changes from one device and receive them on another. An offline device

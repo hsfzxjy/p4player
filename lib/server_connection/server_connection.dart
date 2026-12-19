@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../favorites.dart';
 import '../video_details.dart';
@@ -130,8 +132,15 @@ class ServerConnection extends ChangeNotifier {
       await session.restore();
       await _openCache();
     } catch (error) {
+      final failure = error is ConnectionRestoreFailure
+          ? error
+          : ConnectionRestoreFailure(ConnectionRestoreStage.cache, error);
+      final issue = _restoreIssueCode(failure.cause);
+      // Log only a fixed stage and error category, never saved data, paths, or
+      // raw exception text. The release app needs this for cold-start reports.
+      debugPrint('P4Player connection restore: ${failure.stage.name}/$issue');
       hasError = true;
-      message = describeServerError(error);
+      message = _restoreMessage(failure.stage, issue);
     } finally {
       loading = false;
       _changed();
@@ -516,6 +525,42 @@ class ServerConnection extends ChangeNotifier {
     }
     return record;
   }
+}
+
+String _restoreIssueCode(Object error) => switch (error) {
+  PlatformException(:final code)
+      when const {
+        'credentials_key_missing',
+        'invalid_ciphertext',
+        'invalid_input',
+        'credential_protection_unavailable',
+      }.contains(code) =>
+    code,
+  PlatformException() => 'platform_error',
+  MissingPluginException() => 'channel_unavailable',
+  FileSystemException() => 'storage_error',
+  FormatException() => 'invalid_data',
+  ConnectionProtocolException() => 'trust_error',
+  StateError() => 'state_error',
+  UnsupportedError() => 'unsupported_operation',
+  _ => 'unexpected_error',
+};
+
+String _restoreMessage(ConnectionRestoreStage stage, String issue) {
+  final reason = switch ((stage, issue)) {
+    (_, 'credentials_key_missing') =>
+      'The device key for the saved connection is missing.',
+    (_, 'invalid_ciphertext') => 'The saved connection could not be decrypted.',
+    (ConnectionRestoreStage.profileRead, _) =>
+      'Could not read the saved server connection.',
+    (ConnectionRestoreStage.profileDecode, _) =>
+      'Could not read the saved connection format.',
+    (ConnectionRestoreStage.federation, _) =>
+      'Could not verify the saved server identity.',
+    (ConnectionRestoreStage.cache, _) =>
+      'Could not load the saved favorites cache.',
+  };
+  return '$reason (${stage.name}/$issue)';
 }
 
 String describeServerError(Object error) {
