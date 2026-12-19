@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/app_motion.dart';
 import 'package:p4player/app_settings.dart';
 import 'package:p4player/controls.dart';
-import 'package:p4player/instant_tap_pair.dart';
 import 'package:p4player/settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -130,17 +129,4 @@ void main() {
       reopened.dispose();
     });
   }
-
-  testWidgets('instant touch still recognizes a nearby second tap', (
-    tester,
-  ) async {
-    final taps = InstantTapPair();
-    expect(taps.add(const Offset(10, 10)), isFalse);
-    expect(taps.add(const Offset(12, 12)), isTrue);
-    expect(taps.add(const Offset(10, 10)), isFalse);
-    expect(taps.add(const Offset(300, 10)), isFalse);
-    await tester.pump(const Duration(milliseconds: 350));
-    expect(taps.add(const Offset(300, 10)), isFalse);
-    taps.clear();
-  });
 }

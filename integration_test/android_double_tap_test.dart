@@ -110,7 +110,14 @@ void main() {
         }
       }
 
+      Future<void> hideBar() async {
+        final rect = tester.getRect(view);
+        await tapSurface(Offset(rect.center.dx, rect.top + 16));
+        expect(opacity(), 0);
+      }
+
       Future<void> doubleTap(double fraction) async {
+        final previousOpacity = opacity();
         final rect = tester.getRect(view);
         final position = Offset(
           rect.left + rect.width * fraction,
@@ -119,11 +126,14 @@ void main() {
         await tester.tapAt(position);
         await tester.pump(const Duration(milliseconds: 65));
         await Future<void>.delayed(const Duration(milliseconds: 65));
+        expect(opacity(), previousOpacity, reason: 'after the first tap');
         await tester.tapAt(position);
         await tester.pump();
+        expect(opacity(), previousOpacity, reason: 'after the double tap');
       }
 
       await checkHiddenBarTaps();
+      await hideBar();
       await doubleTap(.17);
       await waitFor(
         tester,
@@ -142,6 +152,8 @@ void main() {
         () => player.state.playing,
         'center resumes playback',
       );
+      await waitForTap();
+      expect(opacity(), 0, reason: 'resuming does not reveal the bar');
       await tester.pump(const Duration(milliseconds: 360));
       await Future<void>.delayed(const Duration(milliseconds: 360));
       await doubleTap(.5);
@@ -150,6 +162,8 @@ void main() {
         () => !player.state.playing,
         'center pauses playback',
       );
+      await waitForTap();
+      expect(opacity(), 0, reason: 'pausing does not reveal the bar');
 
       settings.setAnimations(false);
       settings.controls.touchDoubleTapActions
@@ -158,10 +172,14 @@ void main() {
         ..[TapZone.right] = DoubleTapAction.backward;
       settings.saveControls();
       await tester.pump();
+      expect(opacity(), 0, reason: 'changing animations does not open the bar');
+      await tapSurface(tester.getRect(view).center);
       await checkHiddenBarTaps();
+      await hideBar();
       await doubleTap(.5);
       await tester.pump(const Duration(milliseconds: 400));
       expect(player.state.playing, isFalse);
+      expect(opacity(), 0, reason: 'a disabled double-tap zone stays quiet');
       final before = player.state.position;
       await doubleTap(.83);
       await waitFor(
@@ -180,6 +198,13 @@ void main() {
         () => player.state.playing,
         'reassigned left resumes with animations disabled',
       );
+      await waitForTap();
+      expect(opacity(), 0);
+      await tapSurface(tester.getRect(view).center);
+      expect(opacity(), 1);
+      await doubleTap(.17);
+      await waitFor(tester, () => !player.state.playing, 'visible bar pauses');
+      expect(opacity(), 1, reason: 'double taps do not hide visible controls');
       await tester.pumpWidget(const SizedBox.shrink());
       settings.dispose();
     },

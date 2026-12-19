@@ -12,7 +12,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 
 import 'controls.dart';
-import 'instant_tap_pair.dart';
 import 'playback_bar.dart';
 import 'playback_cache.dart';
 import 'player_chrome.dart';
@@ -83,8 +82,6 @@ class _PlaybackViewState extends State<PlaybackView> {
   Offset drag = Offset.zero;
   Axis? dragAxis;
   double doubleTapX = 0;
-  final instantTaps = InstantTapPair();
-  bool visibleBeforeTap = true;
 
   Player get player => widget.player;
   ControlSettings get settings => widget.settings;
@@ -95,7 +92,9 @@ class _PlaybackViewState extends State<PlaybackView> {
     subscriptions.addAll([
       player.stream.playing.listen((_) {
         refresh();
-        revealControls();
+        // A touch double tap can start or pause playback without opening
+        // the bar. Only reset the idle timer if the bar is already visible.
+        if (visible || !Platform.isAndroid) revealControls();
       }),
       player.stream.position.listen((_) {
         if (visible && preview == null) refresh();
@@ -128,14 +127,12 @@ class _PlaybackViewState extends State<PlaybackView> {
     }
     if (!widget.active) {
       cancelControlsTimer();
-      instantTaps.clear();
     }
     if (widget.locked != oldWidget.locked) {
       if (widget.locked) {
         cancelControlsTimer();
         stopHold();
         hintTimer?.cancel();
-        instantTaps.clear();
         hovering = false;
         hint = null;
         preview = null;
@@ -248,7 +245,6 @@ class _PlaybackViewState extends State<PlaybackView> {
 
   @override
   void dispose() {
-    instantTaps.clear();
     hintTimer?.cancel();
     controlsTimer?.cancel();
     cacheTimer?.cancel();
@@ -515,42 +511,25 @@ class _PlaybackViewState extends State<PlaybackView> {
     }
   }
 
-  void instantTouch(TapUpDetails details, Size size) {
-    if (settings.hasTouchDoubleTap && instantTaps.add(details.localPosition)) {
-      if (visibleBeforeTap) {
-        revealControls();
-      } else if (visible) {
-        toggleControls();
-      }
-      invokeDoubleTap(details.localPosition.dx, size.width);
-      return;
-    }
-    if (!settings.hasTouchDoubleTap) instantTaps.clear();
-    visibleBeforeTap = visible;
-    toggleControls();
-  }
-
   void invokeDoubleTap(double x, double width) {
     if (!widget.active || widget.locked) return;
     if (settings.doubleTapActionAt(x, width) case final action?) invoke(action);
   }
 
   Widget inputSurface(Size size) {
-    final instant = MediaQuery.disableAnimationsOf(context);
     return Listener(
       onPointerSignal: wheel,
       onPointerHover: (_) => revealControls(),
       child: Platform.isAndroid
           ? GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: instant ? null : toggleControls,
-              onTapUp: instant
-                  ? (details) => instantTouch(details, size)
-                  : null,
-              onDoubleTapDown: !instant && settings.hasTouchDoubleTap
+              // Resolve single versus double tap before changing visibility,
+              // regardless of the animation preference.
+              onTap: toggleControls,
+              onDoubleTapDown: settings.hasTouchDoubleTap
                   ? (details) => doubleTapX = details.localPosition.dx
                   : null,
-              onDoubleTap: !instant && settings.hasTouchDoubleTap
+              onDoubleTap: settings.hasTouchDoubleTap
                   ? () => invokeDoubleTap(doubleTapX, size.width)
                   : null,
               onLongPressStart: (_) => startHold(),
