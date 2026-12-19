@@ -387,10 +387,15 @@ $defs:
     - parents
     - kind
     - url
+  VideoVisibility:
+    type: string
+    enum: [ordinary, private]
+    description: Library presentation scope. This is not a separate grant or cryptographic boundary.
   Video:
     type: object
     properties:
       video_id: {$ref: '#/$defs/VideoId'}
+      visibility: {$ref: '#/$defs/VideoVisibility'}
       title: {type: string, minLength: 1, maxLength: 1024, description: Chosen visible title.}
       title_revisions:
         type: array
@@ -418,6 +423,7 @@ $defs:
         maxItems: 256
     required:
     - video_id
+    - visibility
     - title
     - title_revisions
     - contexts
@@ -441,6 +447,10 @@ $defs:
           type: object
           properties:
             title: {type: string, minLength: 1, maxLength: 1024, description: Extracted or user-supplied seed title.}
+            visibility:
+              $ref: '#/$defs/VideoVisibility'
+              default: ordinary
+              description: Scope for a new record only. Updating an existing record does not change its scope.
             page_url: {$ref: '#/$defs/WebUrl'}
             duration_ms: {$ref: '#/$defs/Counter'}
             resolution: {$ref: '#/$defs/Resolution'}
@@ -452,6 +462,19 @@ $defs:
       - kind
       - video_id
       - payload
+      additionalProperties: false
+    - type: object
+      properties:
+        op_id: {$ref: '#/$defs/Id'}
+        kind: {const: video.visibility.set}
+        video_id: {$ref: '#/$defs/VideoId'}
+        payload:
+          type: object
+          properties:
+            visibility: {$ref: '#/$defs/VideoVisibility'}
+          required: [visibility]
+          additionalProperties: false
+      required: [op_id, kind, video_id, payload]
       additionalProperties: false
     - type: object
       properties:

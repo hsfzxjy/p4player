@@ -9,6 +9,20 @@ import (
 	"strings"
 )
 
+const (
+	Ordinary = "ordinary"
+	Private  = "private"
+)
+
+func ValidVisibility(v string) bool { return v == Ordinary || v == Private }
+
+func (r *Record) visibility() string {
+	if r.Visibility == "" {
+		return Ordinary
+	}
+	return r.Visibility
+}
+
 const RankingProfile = "fts-v1"
 
 type State struct {
@@ -28,6 +42,7 @@ type State struct {
 
 type Record struct {
 	ID                      string
+	Visibility              string
 	PageURL                 string
 	DurationMS              string
 	Resolution              *Resolution
@@ -73,6 +88,7 @@ type PlaybackSource struct {
 
 type Video struct {
 	VideoID            string            `json:"video_id"`
+	Visibility         string            `json:"visibility,omitempty"`
 	Title              string            `json:"title"`
 	TitleRevisions     []TitleRevision   `json:"title_revisions"`
 	Contexts           []ContextRevision `json:"contexts"`
@@ -172,6 +188,7 @@ func newRecord(id string) *Record {
 
 func cloneRecord(r *Record) *Record {
 	v := newRecord(r.ID)
+	v.Visibility = r.Visibility
 	v.PageURL = r.PageURL
 	v.DurationMS = r.DurationMS
 	v.Resolution = r.Resolution
@@ -315,7 +332,7 @@ func (s *State) project(r *Record) Video {
 			aliases = append(aliases, alias)
 		}
 	}
-	return Video{VideoID: r.ID, Title: title, TitleRevisions: revisions, Contexts: r.contexts(), PageURL: r.PageURL,
+	return Video{VideoID: r.ID, Visibility: r.visibility(), Title: title, TitleRevisions: revisions, Contexts: r.contexts(), PageURL: r.PageURL,
 		DurationMS: r.DurationMS, Resolution: r.Resolution, PlaybackSources: sources, FavoriteGeneration: r.Favorite, Aliases: aliases}
 }
 
@@ -326,11 +343,15 @@ type LookupResult struct {
 }
 
 func (s *State) Lookup(ids []string) []LookupResult {
+	return s.LookupVisible(ids, Ordinary)
+}
+
+func (s *State) LookupVisible(ids []string, visibility string) []LookupResult {
 	out := make([]LookupResult, 0, len(ids))
 	for _, id := range ids {
 		found := s.Videos[s.Resolve(id)]
 		res := LookupResult{RequestedID: id, Status: "missing"}
-		if found != nil {
+		if found != nil && found.visibility() == visibility {
 			v := s.project(found)
 			res.Status = "found"
 			res.Video = &v

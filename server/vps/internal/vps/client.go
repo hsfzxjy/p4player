@@ -86,7 +86,7 @@ func (s *Server) client(ctx context.Context, p identity.Principal, op string, en
 	if err != nil {
 		return nil, err
 	}
-	if op == "search" && !p.ReplicaSearch {
+	if op == "search" && !p.ReplicaSearch && str(obj(env["body"])["visibility"]) != catalog.Private {
 		page := data.(catalog.SearchPage)
 		var readers []string
 		for _, m := range f.Active.Manifest.Members {
@@ -152,9 +152,19 @@ func (s *Server) localClient(ctx context.Context, p identity.Principal, op strin
 		if e != nil {
 			return e
 		}
+		visibility := catalog.Ordinary
+		if raw, present := b["visibility"]; present && (op == "search" || op == "videos_get") {
+			visibility = str(raw)
+			if !catalog.ValidVisibility(visibility) {
+				return bad()
+			}
+		}
 		switch op {
 		case "search":
 			if p.ReplicaSearch {
+				if visibility != catalog.Ordinary {
+					return federation.Forbidden
+				}
 				if f.Mode != federation.Replica || f.Covered == nil || *f.Covered != f.Tip {
 					return federation.NotWriter
 				}
@@ -208,7 +218,7 @@ func (s *Server) localClient(ctx context.Context, p identity.Principal, op strin
 			if e != nil {
 				return e
 			}
-			page, e := cat.Search(ctx, sqlIndex{c}, query, collection, cursor, limit)
+			page, e := cat.SearchVisible(ctx, sqlIndex{c}, query, collection, visibility, cursor, limit)
 			if e != nil {
 				return catalogError(e)
 			}
@@ -229,7 +239,7 @@ func (s *Server) localClient(ctx context.Context, p identity.Principal, op strin
 				}
 				vals = append(vals, a)
 			}
-			result = O{"results": cat.Lookup(vals)}
+			result = O{"results": cat.LookupVisible(vals, visibility)}
 		case "sync_pull", "sync_snapshot":
 			limit, e := number(b, "limit", 200, 200)
 			if e != nil {
@@ -258,7 +268,7 @@ func (s *Server) localClient(ctx context.Context, p identity.Principal, op strin
 	return
 }
 func capabilities(digest string) O {
-	return O{"protocols": []O{{"major": 1, "minor": 0}}, "operations": []string{"capabilities", "search", "videos_get", "sync_push", "sync_pull", "sync_snapshot", "jobs_start", "jobs_status", "jobs_control"}, "features": []string{"positive_boolean", "single_han", "replica_search"}, "manifest_id": digest, "server_profile": "vps-sqlcipher", "ranking_profile": catalog.RankingProfile,
-		"playback_source_kinds": []string{"direct_media", "web_page"}, "mutation_kinds": []string{"video.upsert", "video.merge", "title.set", "context.add", "context.revise", "context.remove", "playback_source.set", "playback_source.remove", "favorite.add", "favorite.remove"},
+	return O{"protocols": []O{{"major": 1, "minor": 0}}, "operations": []string{"capabilities", "search", "videos_get", "sync_push", "sync_pull", "sync_snapshot", "jobs_start", "jobs_status", "jobs_control"}, "features": []string{"positive_boolean", "single_han", "replica_search", "private_favorites"}, "manifest_id": digest, "server_profile": "vps-sqlcipher", "ranking_profile": catalog.RankingProfile,
+		"playback_source_kinds": []string{"direct_media", "web_page"}, "mutation_kinds": catalog.OperationKinds,
 		"limits": O{"members": 5, "search_results": 100, "push_operations": 100, "push_decoded_bytes": 524288, "pull_changes": 200, "pull_target_bytes": 524288, "query_scalars": 256, "passage_bytes": 8192, "playback_sources": 8, "playback_url_bytes": 2048}}
 }

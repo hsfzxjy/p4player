@@ -126,6 +126,10 @@ func (s *State) Pull(scope, cursor string, limit, targetBytes int) (PullPage, er
 			next.Part = part
 			continue
 		}
+		if change.Video != nil {
+			video := explicitVisibility(*change.Video)
+			change.Video = &video
+		}
 		raw, err := json.Marshal(change)
 		if err != nil {
 			return PullPage{}, err
@@ -184,7 +188,7 @@ func (s *State) Snapshot(scope, cursor string, limit, targetBytes int) (Snapshot
 			switch x.Kind {
 			case "video.upsert":
 				if x.Video != nil {
-					videos[x.Video.VideoID] = *x.Video
+					videos[x.Video.VideoID] = explicitVisibility(*x.Video)
 				}
 			case "video.remove":
 				delete(videos, x.VideoID)
@@ -216,4 +220,13 @@ func (s *State) Snapshot(scope, cursor string, limit, targetBytes int) (Snapshot
 		out.NextCursor, err = s.makeCursor(pos)
 	}
 	return out, err
+}
+
+// Old persisted journal entries predate visibility. Normalize only the client
+// projection, leaving the signed journal bytes unchanged.
+func explicitVisibility(v Video) Video {
+	if v.Visibility == "" {
+		v.Visibility = Ordinary
+	}
+	return v
 }

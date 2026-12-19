@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var OperationKinds = []string{"video.upsert", "video.merge", "title.set", "context.add", "context.revise", "context.remove", "playback_source.set", "playback_source.remove", "favorite.add", "favorite.remove"}
+var OperationKinds = []string{"video.upsert", "video.merge", "video.visibility.set", "title.set", "context.add", "context.revise", "context.remove", "playback_source.set", "playback_source.remove", "favorite.add", "favorite.remove"}
 
 type operation struct {
 	OpID    string          `json:"op_id"`
@@ -138,12 +138,21 @@ func (s *State) apply(op operation, digest string) (string, []Change, *Error) {
 		}
 		var p struct {
 			Title      string      `json:"title"`
+			Visibility *string     `json:"visibility"`
 			PageURL    *string     `json:"page_url"`
 			DurationMS *string     `json:"duration_ms"`
 			Resolution *Resolution `json:"resolution"`
 		}
 		if decodeOne(op.Payload, &p) != nil || !validText(p.Title, 1024, 4096) {
 			return "", nil, invalidPayload()
+		}
+		if p.Visibility != nil {
+			if !ValidVisibility(*p.Visibility) {
+				return "", nil, invalidPayload()
+			}
+			if original == nil {
+				v.Visibility = *p.Visibility
+			}
 		}
 		if p.PageURL != nil {
 			url, ok := normalizeURL(*p.PageURL)
@@ -166,6 +175,14 @@ func (s *State) apply(op operation, digest string) (string, []Change, *Error) {
 		}
 		rev := "seed-" + strings.TrimPrefix(digest, "sha256:")
 		v.Titles[rev] = TitleRevision{RevisionID: rev, Parents: []string{}, Text: p.Title, Origin: "extracted"}
+	case "video.visibility.set":
+		var p struct {
+			Visibility string `json:"visibility"`
+		}
+		if decodeOne(op.Payload, &p) != nil || !ValidVisibility(p.Visibility) {
+			return "", nil, invalidPayload()
+		}
+		v.Visibility = p.Visibility
 	case "video.merge":
 		var p struct {
 			TargetID string `json:"target_id"`
@@ -440,6 +457,9 @@ func (r *Record) hasLiveSource(id string) bool {
 
 func mergeRecords(target, source *Record) (*Record, *Error) {
 	out := cloneRecord(target)
+	if source.visibility() == Private {
+		out.Visibility = Private
+	}
 	if out.PageURL == "" {
 		out.PageURL = source.PageURL
 	}

@@ -23,6 +23,7 @@ type Index interface {
 type Fragment struct{ VideoID, Field, FragmentID, Text, Normalized string }
 
 type SearchHit struct {
+	Visibility           string      `json:"visibility"`
 	VideoID              string      `json:"video_id"`
 	Title                string      `json:"title"`
 	PageURL              string      `json:"page_url,omitempty"`
@@ -126,8 +127,8 @@ func ParseQuery(raw string) ([][]string, error) {
 	return append(out, group), nil
 }
 
-func visible(scope string, r *Record) bool {
-	return r != nil && (scope == "" || scope == "favorites" && r.Favorite != "")
+func visible(scope, visibility string, r *Record) bool {
+	return r != nil && r.visibility() == visibility && (scope == "" || scope == "favorites" && r.Favorite != "")
 }
 func validateScope(scope string) error {
 	if scope != "" && scope != "favorites" {
@@ -154,6 +155,13 @@ type rankedMatch struct {
 }
 
 func (s *State) Search(ctx context.Context, index Index, query, scope, cursor string, limit int) (SearchPage, error) {
+	return s.SearchVisible(ctx, index, query, scope, Ordinary, cursor, limit)
+}
+
+func (s *State) SearchVisible(ctx context.Context, index Index, query, scope, visibility, cursor string, limit int) (SearchPage, error) {
+	if !ValidVisibility(visibility) {
+		return SearchPage{}, e("invalid_request", "unsupported visibility")
+	}
 	if err := validateScope(scope); err != nil {
 		return SearchPage{}, err
 	}
@@ -172,7 +180,7 @@ func (s *State) Search(ctx context.Context, index Index, query, scope, cursor st
 	}
 	check := s.Checkpoint()
 	bind, _ := json.Marshal(groups)
-	id := digestBytes(bind)
+	id := digestBytes(append([]byte(visibility+"\x00"), bind...))
 	pos := cursorValue{}
 	if cursor != "" {
 		if err = s.openCursor(cursor, &pos); err != nil {
@@ -206,7 +214,7 @@ func (s *State) Search(ctx context.Context, index Index, query, scope, cursor st
 			joined := map[string][]Match{}
 			for _, m := range found {
 				key := s.Resolve(m.VideoID)
-				if fieldRank(m.Field) == 0 || !visible(scope, s.Videos[key]) || exactHan && !strings.Contains(Normalize(m.Text), term) {
+				if fieldRank(m.Field) == 0 || !visible(scope, visibility, s.Videos[key]) || exactHan && !strings.Contains(Normalize(m.Text), term) {
 					continue
 				}
 				joined[key] = append(joined[key], m)
@@ -284,7 +292,7 @@ func (s *State) Search(ctx context.Context, index Index, query, scope, cursor st
 		if len(v.PlaybackSources) > 0 {
 			avail = "available"
 		}
-		p.Hits = append(p.Hits, SearchHit{v.VideoID, v.Title, v.PageURL, v.DurationMS, v.Resolution, avail, m.Excerpts})
+		p.Hits = append(p.Hits, SearchHit{v.Visibility, v.VideoID, v.Title, v.PageURL, v.DurationMS, v.Resolution, avail, m.Excerpts})
 	}
 	return p, nil
 }

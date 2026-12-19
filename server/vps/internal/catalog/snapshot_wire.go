@@ -333,7 +333,11 @@ func recordFromVideo(v Video, history bool) (*Record, error) {
 	if !canonicalID(v.VideoID) || !validText(v.Title, 1024, 4096) || v.TitleRevisions == nil || v.Contexts == nil || len(v.TitleRevisions) > 128 || len(v.Contexts) > 256 || len(v.PlaybackSources) > 8 || len(v.Aliases) > 256 {
 		return nil, snapshotBad()
 	}
+	if v.Visibility != "" && !ValidVisibility(v.Visibility) {
+		return nil, snapshotBad()
+	}
 	r := newRecord(v.VideoID)
+	r.Visibility = v.Visibility
 	r.PageURL = v.PageURL
 	r.DurationMS = v.DurationMS
 	r.Resolution = v.Resolution

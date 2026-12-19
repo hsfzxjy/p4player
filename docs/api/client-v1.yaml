@@ -334,6 +334,7 @@ paths:
                   ranking_profile: fts-v1
                 hits:
                 - video_id: 9bf751cc-032c-448d-9558-7d3099724abe
+                  visibility: ordinary
                   title: 城市里的猫
                   matches:
                   - {field: title, text: 猫}
@@ -697,6 +698,10 @@ components:
     SearchRequest:
       type: object
       properties:
+        visibility:
+          $ref: ./common.yaml#/$defs/VideoVisibility
+          default: ordinary
+          description: Select exactly one scope. Private search requires normal enrolled-device authorization at the writer.
         query:
           type: string
           minLength: 1
@@ -715,6 +720,7 @@ components:
       type: object
       properties:
         video_id: {$ref: ./common.yaml#/$defs/VideoId}
+        visibility: {$ref: ./common.yaml#/$defs/VideoVisibility}
         title: {type: string, minLength: 1, maxLength: 1024, description: Display title.}
         page_url: {$ref: ./common.yaml#/$defs/WebUrl}
         duration_ms: {$ref: ./common.yaml#/$defs/Counter}
@@ -743,6 +749,7 @@ components:
           maxItems: 8
       required:
       - video_id
+      - visibility
       - title
       - matches
     SearchResponse:
@@ -787,6 +794,10 @@ components:
     LookupRequest:
       type: object
       properties:
+        visibility:
+          $ref: ./common.yaml#/$defs/VideoVisibility
+          default: ordinary
+          description: Select exactly one scope. Private search requires normal enrolled-device authorization at the writer.
         video_ids:
           type: array
           items: {$ref: ./common.yaml#/$defs/VideoId}
