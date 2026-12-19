@@ -50,7 +50,7 @@ void main() {
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.android]) {
     testWidgets(
-      'private favorites fail closed and relock on background ($platform)',
+      'private favorites require verification and lock manually ($platform)',
       (tester) async {
         debugDefaultTargetPlatformOverride = platform;
         addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -113,18 +113,10 @@ void main() {
           AppLifecycleState.inactive,
         );
         verification.complete(PrivateFavoriteVerification.verified);
-        await tester.pump();
-        expect(find.text('Sensitive fixture'), findsNothing);
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
         await tester.pumpAndSettle();
         expect(find.text('Sensitive fixture'), findsOneWidget);
         expect(find.text('Ordinary fixture'), findsNothing);
 
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.inactive,
-        );
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.inactive,
@@ -133,8 +125,18 @@ void main() {
           AppLifecycleState.resumed,
         );
         await tester.pumpAndSettle();
+        expect(find.text('Sensitive fixture'), findsOneWidget);
+        await tester.tap(find.widgetWithText(Button, 'Lock'));
+        await tester.pumpAndSettle();
         expect(find.text('Sensitive fixture'), findsNothing);
         expect(find.text('Ordinary fixture'), findsOneWidget);
+        verification = Completer<PrivateFavoriteVerification>();
+        await tester.tap(unlock);
+        await tester.pumpAndSettle();
+        expect(find.text('Sensitive fixture'), findsNothing);
+        verification.complete(PrivateFavoriteVerification.incomplete);
+        await tester.pumpAndSettle();
+        expect(find.text('Sensitive fixture'), findsNothing);
         expect(
           preferences.getString(WorkspaceSession.storageKey),
           isNot(contains('private-favorites')),

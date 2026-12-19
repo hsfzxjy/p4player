@@ -118,8 +118,10 @@ favorites. Each shows the saved state of the video currently playing. A private
 star does not add the title, thumbnail or URL to the locked ordinary list.
 If a video is already private, the ordinary star does not make it public.
 Unlock Private favorites to move it back or remove it.
-Use **Lock private favorites**, or leave the app, to close the private view
-and its open pages. The app always starts locked.
+Use **Lock** in Private favorites to close the private view and its open pages.
+Switching away from or minimizing the app does not lock it. If you are
+handing over the device, lock the private view first. The app always starts
+locked.
 
 Private favorites sync to newly updated paired clients in the same library;
 no second library or additional pairing is needed. Use **Sync favorites** to

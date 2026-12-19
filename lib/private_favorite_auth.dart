@@ -6,7 +6,6 @@ import 'package:local_auth/local_auth.dart';
 enum PrivateFavoriteVerification {
   verified,
   incomplete,
-  focusLost,
   unavailable,
   tryAgain,
   failed,
