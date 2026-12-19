@@ -110,6 +110,8 @@ for replayable Windows and Android verification against real HTTPS fixtures.
 Open the Favorites page and choose **Private favorites**. Use the operating
 system's device verification to unlock the private view. Configure a device
 screen lock or Windows Hello first if local verification is unavailable.
+If Windows does not show a verification prompt, set up a Windows Hello PIN
+under Windows Settings → Accounts → Sign-in options.
 Use a favorite's action menu to move it between ordinary and private favorites.
 To save directly to the private scope, right-click the player's star on desktop
 or long-press it on a touchscreen. A normal click still saves an ordinary favorite.

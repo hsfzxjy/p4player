@@ -75,7 +75,7 @@ class PageWorkspace extends StatefulWidget {
   final String? initialAddress;
   final ConnectionProtocol? serverProtocol;
   final ConnectionStorage? serverStorage;
-  final Future<bool> Function()? authenticatePrivate;
+  final Future<PrivateFavoriteVerification> Function()? authenticatePrivate;
 
   @override
   State<PageWorkspace> createState() => _PageWorkspaceState();
@@ -429,12 +429,13 @@ class _PageWorkspaceState extends State<PageWorkspace> {
     try {
       final authenticate =
           widget.authenticatePrivate ?? authenticatePrivateFavorites;
-      final approved = await authenticate();
-      if (!_canRevealPrivate(epoch)) return;
-      if (!approved) {
-        _showUnlockUnavailable();
+      final result = await authenticate();
+      if (!mounted || epoch != _privateEpoch) return;
+      if (result != PrivateFavoriteVerification.verified) {
+        _showUnlockUnavailable(result);
         return;
       }
+      if (!_canRevealPrivate(epoch)) return;
       await setPrivateFavoritesPreviewProtected(true);
       if (!_canRevealPrivate(epoch)) {
         await _clearPreviewGuard();
@@ -457,19 +458,35 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       _privateEpoch == epoch &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
-  void _showUnlockUnavailable() {
+  void _showUnlockUnavailable([
+    PrivateFavoriteVerification result = PrivateFavoriteVerification.failed,
+  ]) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!mounted ||
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        (lifecycle != AppLifecycleState.resumed &&
+            lifecycle != AppLifecycleState.inactive)) {
       return;
     }
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    final message = switch (result) {
+      PrivateFavoriteVerification.unavailable =>
+        windows
+            ? 'Windows Hello is not available for this account. Set up a PIN under Windows Settings → Accounts → Sign-in options, then try again.'
+            : 'Device verification is unavailable. Set up a screen lock in Android settings, then try again.',
+      PrivateFavoriteVerification.tryAgain => 'Device verification is temporarily unavailable. Try again in a moment.',
+      PrivateFavoriteVerification.incomplete =>
+        'Verification was not completed. Your private favorites remain locked.',
+      _ =>
+        windows
+            ? 'Windows Hello could not verify you. Check your Windows sign-in options and try again.'
+            : 'Device verification failed. Check your screen lock and try again.',
+    };
     unawaited(
       showDialog<void>(
         context: context,
         builder: (context) => ContentDialog(
           title: const Text('Private favorites are locked'),
-          content: const Text(
-            'Verify with your device unlock method to continue.',
-          ),
+          content: Text(message),
           actions: [
             Button(
               onPressed: () => Navigator.pop(context),

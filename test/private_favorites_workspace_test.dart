@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:p4player/app_settings.dart';
 import 'package:p4player/app_theme.dart';
 import 'package:p4player/page_workspace.dart';
+import 'package:p4player/private_favorite_auth.dart';
 import 'package:p4player/workspace_navigation.dart';
 import 'package:p4player/workspace_session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,14 +75,14 @@ void main() {
           ],
         });
         final preferences = await SharedPreferences.getInstance();
-        var grants = false;
+        var result = PrivateFavoriteVerification.unavailable;
         await tester.pumpWidget(
           FluentApp(
             theme: AppPalette.day.theme,
             home: PageWorkspace(
               settings: AppSettings(preferences),
               initialAddress: favoritesAddress.toString(),
-              authenticatePrivate: () async => grants,
+              authenticatePrivate: () async => result,
             ),
           ),
         );
@@ -92,10 +93,18 @@ void main() {
         await tester.tap(unlock);
         await tester.pumpAndSettle();
         expect(find.text('Sensitive fixture'), findsNothing);
+        expect(
+          find.textContaining(
+            platform == TargetPlatform.windows
+                ? 'Sign-in options'
+                : 'screen lock',
+          ),
+          findsOneWidget,
+        );
         await tester.tap(find.widgetWithText(Button, 'OK'));
         await tester.pumpAndSettle();
 
-        grants = true;
+        result = PrivateFavoriteVerification.verified;
         await tester.tap(unlock);
         await tester.pumpAndSettle();
         expect(find.text('Sensitive fixture'), findsOneWidget);
