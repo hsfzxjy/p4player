@@ -6,11 +6,11 @@
 
 </div>
 
-P4Player gives web videos a consistent set of controls. Instead of learning a different player on every site, you can use the same shortcuts and gestures for supported web videos and local files. It runs on Windows and Android.
+P4Player is a video player with a built-in web browser for Windows and Android. Open a webpage and start a video as you normally would. If P4Player can play it, its own player appears in the same spot on the page. There's no video link to copy and no need to leave the page. If it can't, the site's player stays available.
 
-- **Watch where you found it.** On supported pages, P4Player replaces the site's player without leaving the page. If it can't take over, you can keep using the site's player.
-- **Make playback feel right.** Set your own shortcuts, skip distance, and touch gestures. The controls work the way you choose, not the way each site chooses.
-- **Keep videos worth coming back to.** Save favorites with a link back to the original page. Your library works locally, and an optional self-hosted server can sync it across devices.
+The point is to stop relearning how to watch a video every time you switch sites. Set up the way you like to skip, pause, or seek with a swipe, and use those same controls on supported web videos and local files.
+
+When you save a video, P4Player keeps a link back to the page you found it on. Your favorites stay on your device unless you choose to sync them through a server you host.
 
 ## Installation
 

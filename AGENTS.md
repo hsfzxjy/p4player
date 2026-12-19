@@ -11,7 +11,7 @@ Check Git status and recent commits before editing.
 
 ## Documentation
 
-- Write the root README for users. Keep the centered logo, product name, and license notice. Lead with what P4Player does, why it exists, and a few distinctive benefits. No emoji, feature dump, screenshots for now, or step-by-step tutorials. Leave installation as a TODO until instructions are ready.
+- Write the root README for users. Keep the centered logo, product name, and license notice. Assume the reader has never heard of P4Player: name the kind of app it is, show what using it looks like, and explain why that experience matters. No emoji, feature dump, screenshots for now, or step-by-step tutorials. Leave installation as a TODO until instructions are ready.
 - Put durable, public-facing content in `docs/` and link to it from the documentation index. Keep usage guides, build and deployment instructions, and technical references separate. Keep implementation details next to the relevant component when they already have a maintained home. Update the relevant guide or reference with behavior changes rather than duplicating it in the root README.
 - Keep this root `AGENTS.md` tracked and concise. Put agent working notes, plans, progress records, and handoffs under `_private/`, not in public documentation.
 
