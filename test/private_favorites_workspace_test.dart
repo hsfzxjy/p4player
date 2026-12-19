@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:fluent_ui/fluent_ui.dart';
@@ -75,14 +76,16 @@ void main() {
           ],
         });
         final preferences = await SharedPreferences.getInstance();
-        var result = PrivateFavoriteVerification.unavailable;
+        Completer<PrivateFavoriteVerification>? verification;
         await tester.pumpWidget(
           FluentApp(
             theme: AppPalette.day.theme,
             home: PageWorkspace(
               settings: AppSettings(preferences),
               initialAddress: favoritesAddress.toString(),
-              authenticatePrivate: () async => result,
+              authenticatePrivate: () =>
+                  verification?.future ??
+                  Future.value(PrivateFavoriteVerification.unavailable),
             ),
           ),
         );
@@ -104,8 +107,17 @@ void main() {
         await tester.tap(find.widgetWithText(Button, 'OK'));
         await tester.pumpAndSettle();
 
-        result = PrivateFavoriteVerification.verified;
+        verification = Completer<PrivateFavoriteVerification>();
         await tester.tap(unlock);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        verification.complete(PrivateFavoriteVerification.verified);
+        await tester.pump();
+        expect(find.text('Sensitive fixture'), findsNothing);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
         await tester.pumpAndSettle();
         expect(find.text('Sensitive fixture'), findsOneWidget);
         expect(find.text('Ordinary fixture'), findsNothing);

@@ -99,6 +99,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   bool _unlocking = false;
   bool get _privateUnlocked => _privateAccess.value;
   int _privateEpoch = 0;
+  Completer<void>? _privateForeground;
   var tabsOpen = false, _browserUpdatePending = false;
 
   bool get mobile => defaultTargetPlatform == TargetPlatform.android;
@@ -223,6 +224,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
         if (!mobile && !_unlocking) _lockPrivateFavorites();
         unawaited(session.flush());
       },
+      onResume: _finishPrivateForegroundWait,
       onHide: _backgrounded,
       onPause: _backgrounded,
       onExitRequested: () async {
@@ -239,6 +241,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   @override
   void dispose() {
     lifecycle.dispose();
+    _finishPrivateForegroundWait();
     _privateAccess.dispose();
     unawaited(session.flush());
     nav.removeListener(_navigationChanged);
@@ -435,7 +438,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
         _showUnlockUnavailable(result);
         return;
       }
-      if (!_canRevealPrivate(epoch)) return;
+      if (!await _waitForPrivateForeground(epoch)) return;
       await setPrivateFavoritesPreviewProtected(true);
       if (!_canRevealPrivate(epoch)) {
         await _clearPreviewGuard();
@@ -457,6 +460,29 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       mounted &&
       _privateEpoch == epoch &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  Future<bool> _waitForPrivateForeground(int epoch) async {
+    if (_canRevealPrivate(epoch)) return true;
+    if (!mounted ||
+        epoch != _privateEpoch ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.inactive) {
+      return false;
+    }
+    // Windows Hello may deliver its result while the OS sheet still owns focus.
+    // Wait for that focus handoff, but never reveal after a full background.
+    final wait = _privateForeground = Completer<void>();
+    try {
+      await wait.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+      return _canRevealPrivate(epoch);
+    } finally {
+      if (identical(_privateForeground, wait)) _privateForeground = null;
+    }
+  }
+
+  void _finishPrivateForegroundWait() {
+    final wait = _privateForeground;
+    if (wait != null && !wait.isCompleted) wait.complete();
+  }
 
   void _showUnlockUnavailable([
     PrivateFavoriteVerification result = PrivateFavoriteVerification.failed,
@@ -511,7 +537,10 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   void _backgrounded() {
     // The native authentication sheet may temporarily make Flutter inactive.
     // Once content is visible, the background always locks it.
-    if (!_unlocking || _privateUnlocked) _lockPrivateFavorites();
+    if (!_unlocking || _privateUnlocked || _privateForeground != null) {
+      _lockPrivateFavorites();
+      _finishPrivateForegroundWait();
+    }
     unawaited(session.flush());
   }
 
