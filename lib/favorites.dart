@@ -62,10 +62,18 @@ class FavoriteStore extends ChangeNotifier {
   bool contains(String? source) => _items[source]?.isPrivate == false;
   bool isPrivateFavorite(String source) => _items[source]?.isPrivate == true;
 
-  void setPrivate(String source, bool isPrivate) {
-    final current = _items[source];
-    if (current == null || current.isPrivate == isPrivate) return;
-    _items[source] = current.withPrivacy(isPrivate);
+  void setPrivate(String source, bool isPrivate) =>
+      setPrivateAll([source], isPrivate);
+
+  void setPrivateAll(Iterable<String> sources, bool isPrivate) {
+    var changed = false;
+    for (final source in sources) {
+      final current = _items[source];
+      if (current == null || current.isPrivate == isPrivate) continue;
+      _items[source] = current.withPrivacy(isPrivate);
+      changed = true;
+    }
+    if (!changed) return;
     _save();
     notifyListeners();
   }
@@ -96,9 +104,18 @@ class FavoriteStore extends ChangeNotifier {
     );
   }
 
-  void remove(String source) {
-    final path = _items.remove(source)?.thumbnailFile;
-    if (path != null) unawaited(_deleteThumbnail(path));
+  void remove(String source) => removeAll([source]);
+
+  void removeAll(Iterable<String> sources) {
+    var changed = false;
+    for (final source in sources) {
+      final removed = _items.remove(source);
+      if (removed == null) continue;
+      changed = true;
+      final path = removed.thumbnailFile;
+      if (path != null) unawaited(_deleteThumbnail(path));
+    }
+    if (!changed) return;
     _save();
     notifyListeners();
   }

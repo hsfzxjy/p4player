@@ -18,6 +18,54 @@ WireObject record({String? generation}) => {
 };
 
 void main() {
+  test(
+    'batch edits queue each cached favorite once and persist once per action',
+    () async {
+      const otherId = 'a04d4f89-50dd-4b19-95ea-f8764bcf5bde';
+      final blank = SyncEngine(call: (_, _) async => {}, save: (_) async {});
+      final state = blank.state
+        ..['records'] = {
+          id: {
+            ...record(generation: 'g1'),
+            'playback_sources': [
+              {'kind': 'direct_media', 'url': source},
+            ],
+          },
+          otherId: {...record(generation: 'g2'), 'video_id': otherId},
+        };
+      var writes = 0;
+      final sync = FavoriteSync(
+        SyncEngine(
+          call: (_, _) async => fail('Batch staging must be offline'),
+          initialState: state,
+          save: (_) async {
+            writes++;
+          },
+        ),
+      );
+      final targets = sync.serverIdsForCards([
+        VideoRecord(source, 'Local match'),
+        serverCard(otherId, 'Cached only'),
+        serverCard(id, 'Duplicate identity'),
+        VideoRecord('file:///not-synced.mp4', 'Local only'),
+      ]).toList();
+      expect(targets, [id, otherId, id]);
+      await sync.stageVisibilityAll(targets, true);
+      expect(writes, 1);
+      expect(sync.visible([]), isEmpty);
+      expect(sync.visible([], private: true), hasLength(2));
+      await sync.stageRemoteRemovals([id, otherId, otherId]);
+      expect(writes, 2);
+      expect(sync.visible([], private: true), isEmpty);
+      expect(sync.engine.pending.map((op) => op['kind']), [
+        'video.visibility.set',
+        'video.visibility.set',
+        'favorite.remove',
+        'favorite.remove',
+      ]);
+    },
+  );
+
   test('an applied move stays hidden across failed pull and restart', () async {
     WireObject? saved;
     final blank = SyncEngine(call: (_, _) async => {}, save: (_) async {});
@@ -47,7 +95,7 @@ void main() {
         },
       ),
     );
-    await before.stageVisibility(id, true);
+    await before.stageVisibilityAll([id], true);
     await expectLater(
       before.engine.sync(),
       throwsA(isA<SyncRemoteException>()),
@@ -124,7 +172,7 @@ void main() {
           initialState: state,
         ),
       );
-      await before.stageVisibility(id, true);
+      await before.stageVisibilityAll([id], true);
       expect(before.visible([]), isEmpty);
       final after = FavoriteSync(
         SyncEngine(

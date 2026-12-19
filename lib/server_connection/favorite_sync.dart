@@ -169,6 +169,39 @@ class FavoriteSync {
               as String?;
   }
 
+  Iterable<String> serverIdsForCards(Iterable<VideoRecord> videos) sync* {
+    final records = engine.records;
+    final ledger = _ledger;
+    final directIds = <String, String>{};
+    final canonicalIds = <String, String>{};
+    for (final record in records.values) {
+      final id = record['video_id']! as String;
+      canonicalIds[id] = id;
+      for (final alias
+          in (record['aliases'] as List? ?? const []).whereType<String>()) {
+        canonicalIds.putIfAbsent(alias, () => id);
+      }
+      for (final entry
+          in (record['playback_sources'] as List? ?? const [])
+              .whereType<Map>()) {
+        if (entry['kind'] != 'direct_media') continue;
+        if (entry['url'] case final String url) {
+          directIds.putIfAbsent(url, () => id);
+        }
+      }
+    }
+    for (final video in videos) {
+      if (serverVideoId(video.source) case final id?) {
+        yield id;
+      } else if (ledger[localKey(video.source)]?['video_id']
+          case final String id) {
+        yield canonicalIds[id] ?? id;
+      } else if (directIds[favoriteSyncDirectIdentity(video)] case final id?) {
+        yield id;
+      }
+    }
+  }
+
   RemoteFavorite? cached(String id) =>
       RemoteFavorite.tryParse(_get(engine.records, id));
 
@@ -352,16 +385,21 @@ class FavoriteSync {
     return skipped;
   }
 
-  Future<void> stageVisibility(String id, bool isPrivate) async {
-    final operation = buildFavoriteVisibility(
-      videoId: id,
-      isPrivate: isPrivate,
-      newId: ConnectionProtocol.newId,
-    );
+  Future<void> stageVisibilityAll(Iterable<String> ids, bool isPrivate) async {
     final moves = _moves;
-    moves[id] = {'op_id': operation['op_id']};
+    final operations = <WireObject>[];
+    for (final id in ids.toSet()) {
+      final operation = buildFavoriteVisibility(
+        videoId: id,
+        isPrivate: isPrivate,
+        newId: ConnectionProtocol.newId,
+      );
+      operations.add(operation);
+      moves[id] = {'op_id': operation['op_id']};
+    }
+    if (operations.isEmpty) return;
     await engine.enqueueAll(
-      [operation],
+      operations,
       metadata: {...engine.metadata, 'visibility_moves': moves},
     );
   }
@@ -377,27 +415,43 @@ class FavoriteSync {
     return remote.isPrivate;
   }
 
-  Future<void> stageRemoteRemoval(String id) async {
-    final record = cached(id);
-    final generation = record?.favoriteGeneration;
-    if (record == null || generation == null) return;
+  Future<void> stageRemoteRemoval(String id) => stageRemoteRemovals([id]);
+
+  Future<void> stageRemoteRemovals(Iterable<String> ids) async {
     final removed = _removals;
-    final existing = removed[record.videoId];
-    if (existing?['generation'] == generation &&
-        !engine.rejected.containsKey(existing?['op_id'])) {
-      return;
+    final rejected = engine.rejected;
+    final records = engine.records;
+    final aliases = <String, WireObject>{};
+    for (final record in records.values) {
+      for (final alias
+          in (record['aliases'] as List? ?? const []).whereType<String>()) {
+        aliases.putIfAbsent(alias, () => record);
+      }
     }
-    final operation = buildFavoriteRemoval(
-      videoId: record.videoId,
-      generation: generation,
-      newId: ConnectionProtocol.newId,
-    );
-    removed[record.videoId] = {
-      'generation': generation,
-      'op_id': operation['op_id'],
-    };
+    final operations = <WireObject>[];
+    for (final id in ids) {
+      final record = RemoteFavorite.tryParse(records[id] ?? aliases[id]);
+      final generation = record?.favoriteGeneration;
+      if (record == null || generation == null) continue;
+      final existing = removed[record.videoId];
+      if (existing?['generation'] == generation &&
+          !rejected.containsKey(existing?['op_id'])) {
+        continue;
+      }
+      final operation = buildFavoriteRemoval(
+        videoId: record.videoId,
+        generation: generation,
+        newId: ConnectionProtocol.newId,
+      );
+      operations.add(operation);
+      removed[record.videoId] = {
+        'generation': generation,
+        'op_id': operation['op_id'],
+      };
+    }
+    if (operations.isEmpty) return;
     await engine.enqueueAll(
-      [operation],
+      operations,
       metadata: {...engine.metadata, 'removals': removed},
     );
   }

@@ -7,6 +7,7 @@ import 'app_theme.dart';
 import 'app_typography.dart';
 import 'browser_history.dart';
 import 'favorite_details_dialog.dart';
+import 'favorite_management_list.dart';
 import 'favorite_tile.dart';
 import 'favorites_toolbar.dart';
 import 'private_favorite_route.dart';
@@ -29,6 +30,8 @@ class FavoritesPanel extends StatefulWidget {
     this.isPrivate = false,
     this.onPrivacy,
     this.onMove,
+    this.onMoveBatch,
+    this.onRemoveBatch,
     this.privateAccess,
   });
 
@@ -41,6 +44,8 @@ class FavoritesPanel extends StatefulWidget {
   final bool isPrivate;
   final VoidCallback? onPrivacy;
   final ValueChanged<VideoRecord>? onMove;
+  final Future<bool> Function(List<VideoRecord>)? onMoveBatch;
+  final Future<bool> Function(List<String>)? onRemoveBatch;
   final ValueNotifier<bool>? privateAccess;
 
   @override
@@ -56,6 +61,10 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
   });
   int _page = 0;
   bool _byTitle = false;
+  bool _listView = false;
+  bool _batchRunning = false;
+  final _selected = <String>{};
+  String? _batchProblem;
 
   bool get _connected =>
       widget.server?.connected == true && widget.onOpenRemote != null;
@@ -63,6 +72,13 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
   @override
   void didUpdateWidget(covariant FavoritesPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isPrivate != widget.isPrivate ||
+        !identical(oldWidget.server, widget.server)) {
+      _selected.clear();
+      _batchProblem = null;
+    }
+    final saved = widget.items.map((video) => video.source).toSet();
+    _selected.retainAll(saved);
     if (!_connected || !identical(oldWidget.server, widget.server)) {
       _remote.clear();
     }
@@ -104,6 +120,8 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
 
   void _searchServer({bool more = false}) {
     if (!more) {
+      _selected.clear();
+      _batchProblem = null;
       _page = 0;
       _top();
       FocusScope.of(context).unfocus();
@@ -114,6 +132,76 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
       more: more,
       private: widget.isPrivate,
     );
+  }
+
+  Future<void> _applyBatch(
+    List<VideoRecord> selected, {
+    required bool move,
+  }) async {
+    if (_batchRunning || selected.isEmpty) return;
+    if (!move || widget.isPrivate) {
+      final count = selected.length;
+      final videos = count == 1 ? '1 video' : '$count videos';
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => PrivateFavoriteRoute(
+          access: widget.privateAccess,
+          child: ContentDialog(
+            title: Text(move ? 'Move to Favorites?' : 'Remove favorites?'),
+            content: Text(
+              move
+                  ? '$videos will become visible in ordinary Favorites.'
+                  : 'Remove $videos from favorites? The video files will not be deleted.',
+            ),
+            actions: [
+              Button(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(move ? 'Move' : 'Remove'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    if (!mounted ||
+        widget.privateAccess?.value == false ||
+        _batchRunning ||
+        widget.server?.busy == true) {
+      return;
+    }
+    final targets = selected.map((video) => video.source).toSet();
+    final live = widget.items
+        .where((video) => targets.contains(video.source))
+        .toList();
+    if (live.isEmpty) return;
+    setState(() {
+      _batchRunning = true;
+      _batchProblem = null;
+    });
+    try {
+      final ok = move
+          ? await widget.onMoveBatch!(live)
+          : await widget.onRemoveBatch!(
+              live.map((video) => video.source).toList(),
+            );
+      if (!mounted) return;
+      setState(() {
+        if (ok) {
+          _selected.removeAll(targets);
+          _remote.clear();
+        } else {
+          _batchProblem =
+              widget.server?.message ?? 'Could not update favorites.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _batchRunning = false);
+    }
   }
 
   @override
@@ -162,11 +250,20 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
         return order == 0 ? a.source.compareTo(b.source) : order;
       });
     }
-    final pages = math.max(1, (items.length + _pageSize - 1) ~/ _pageSize);
+    final editable = [
+      for (final video in items)
+        if (savedSources.contains(video.source)) video,
+    ];
+    final selected = editable
+        .where((video) => _selected.contains(video.source))
+        .toList();
+    final editing = !_batchRunning && server?.busy != true;
+    final size = _listView ? 24 : _pageSize;
+    final pages = math.max(1, (items.length + size - 1) ~/ size);
     final page = math.min(_page, pages - 1);
     // Keep the cursor on the last surviving page if removal emptied a page.
     _page = page;
-    final visible = items.skip(page * _pageSize).take(_pageSize).toList();
+    final visible = items.skip(page * size).take(size).toList();
 
     return ColoredBox(
       color: palette.background,
@@ -214,6 +311,16 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                               ? items.length
                               : widget.items.length,
                           compact: compact,
+                          listView: _listView,
+                          onToggleView: () {
+                            setState(() {
+                              _listView = !_listView;
+                              _page = 0;
+                              _selected.clear();
+                              _batchProblem = null;
+                            });
+                            _top();
+                          },
                           isPrivate: widget.isPrivate,
                           onPrivacy: widget.onPrivacy,
                           controller: _query,
@@ -231,11 +338,15 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                                   _page = 0;
                                   _remote.clear();
                                   _query.clear();
+                                  _selected.clear();
+                                  _batchProblem = null;
                                   _top();
                                 })
                               : null,
                           onChanged: (_) => setState(() {
                             _page = 0;
+                            _selected.clear();
+                            _batchProblem = null;
                             _remote.clear();
                           }),
                           onSort: (value) => setState(() {
@@ -262,6 +373,50 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                                   ? palette.muted
                                   : palette.error,
                             ),
+                          ),
+                        ),
+                      ),
+                    if (_listView)
+                      SliverPadding(
+                        padding: insets,
+                        sliver: PinnedHeaderSliver(
+                          child: FavoriteSelectionBar(
+                            selected: selected.length,
+                            available: editable.length,
+                            isPrivate: widget.isPrivate,
+                            onSelectAll:
+                                !editing || selected.length == editable.length
+                                ? null
+                                : () => setState(
+                                    () => _selected.addAll(
+                                      editable.map((video) => video.source),
+                                    ),
+                                  ),
+                            onClear: !editing || selected.isEmpty
+                                ? null
+                                : () => setState(_selected.clear),
+                            onMove:
+                                !editing ||
+                                    selected.isEmpty ||
+                                    widget.onMoveBatch == null
+                                ? null
+                                : () => _applyBatch(selected, move: true),
+                            onRemove:
+                                !editing ||
+                                    selected.isEmpty ||
+                                    widget.onRemoveBatch == null
+                                ? null
+                                : () => _applyBatch(selected, move: false),
+                          ),
+                        ),
+                      ),
+                    if (_listView && _batchProblem != null)
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 6),
+                        sliver: SliverToBoxAdapter(
+                          child: Text(
+                            _batchProblem!,
+                            style: TextStyle(color: palette.error),
                           ),
                         ),
                       ),
@@ -307,53 +462,84 @@ class _FavoritesPanelState extends State<FavoritesPanel> {
                     else if (visible.isNotEmpty) ...[
                       SliverPadding(
                         padding: insets,
-                        sliver: SliverGrid.builder(
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columns,
-                                crossAxisSpacing: gap,
-                                mainAxisSpacing: compact ? 10 : 16,
-                                mainAxisExtent: tileHeight,
+                        sliver: _listView
+                            ? SliverList.builder(
+                                itemCount: visible.length,
+                                itemBuilder: (_, index) {
+                                  final video = visible[index];
+                                  final result =
+                                      remotes[serverVideoId(video.source)];
+                                  return FavoriteManagementRow(
+                                    key: ValueKey(video.source),
+                                    video: video,
+                                    selected: _selected.contains(video.source),
+                                    onSelect:
+                                        editing &&
+                                            savedSources.contains(video.source)
+                                        ? (value) => setState(() {
+                                            if (value == true) {
+                                              _selected.add(video.source);
+                                            } else {
+                                              _selected.remove(video.source);
+                                            }
+                                          })
+                                        : null,
+                                    onPlay: result == null
+                                        ? () => widget.onOpen(video)
+                                        : () => widget.onOpenRemote!(result),
+                                    onDetails: () =>
+                                        _showDetails(video, result: result),
+                                  );
+                                },
+                              )
+                            : SliverGrid.builder(
+                                gridDelegate:
+                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: columns,
+                                      crossAxisSpacing: gap,
+                                      mainAxisSpacing: compact ? 10 : 16,
+                                      mainAxisExtent: tileHeight,
+                                    ),
+                                itemCount: visible.length,
+                                itemBuilder: (_, index) {
+                                  final video = visible[index];
+                                  final result =
+                                      remotes[serverVideoId(video.source)];
+                                  final webPage = browserAddress(
+                                    video.page?.toString() ?? '',
+                                  );
+                                  final openWebPage = widget.onOpenWebPage;
+                                  return FavoriteTile(
+                                    key: ValueKey(video.source),
+                                    video: video,
+                                    compact: compact,
+                                    onOpen: result == null
+                                        ? () => widget.onOpen(video)
+                                        : () => widget.onOpenRemote!(result),
+                                    isPrivate: widget.isPrivate,
+                                    onDetails: () =>
+                                        _showDetails(video, result: result),
+                                    onMove:
+                                        widget.onMove == null ||
+                                            server?.busy == true ||
+                                            !savedSources.contains(video.source)
+                                        ? null
+                                        : () {
+                                            setState(_remote.clear);
+                                            widget.onMove!(video);
+                                          },
+                                    onOpenSource:
+                                        webPage == null || openWebPage == null
+                                        ? null
+                                        : () => openWebPage(webPage),
+                                    onRemove:
+                                        server?.busy == true ||
+                                            !savedSources.contains(video.source)
+                                        ? null
+                                        : () => widget.onRemove(video.source),
+                                  );
+                                },
                               ),
-                          itemCount: visible.length,
-                          itemBuilder: (_, index) {
-                            final video = visible[index];
-                            final result = remotes[serverVideoId(video.source)];
-                            final webPage = browserAddress(
-                              video.page?.toString() ?? '',
-                            );
-                            final openWebPage = widget.onOpenWebPage;
-                            return FavoriteTile(
-                              key: ValueKey(video.source),
-                              video: video,
-                              compact: compact,
-                              onOpen: result == null
-                                  ? () => widget.onOpen(video)
-                                  : () => widget.onOpenRemote!(result),
-                              isPrivate: widget.isPrivate,
-                              onDetails: () =>
-                                  _showDetails(video, result: result),
-                              onMove:
-                                  widget.onMove == null ||
-                                      server?.busy == true ||
-                                      !savedSources.contains(video.source)
-                                  ? null
-                                  : () {
-                                      setState(_remote.clear);
-                                      widget.onMove!(video);
-                                    },
-                              onOpenSource:
-                                  webPage == null || openWebPage == null
-                                  ? null
-                                  : () => openWebPage(webPage),
-                              onRemove:
-                                  server?.busy == true ||
-                                      !savedSources.contains(video.source)
-                                  ? null
-                                  : () => widget.onRemove(video.source),
-                            );
-                          },
-                        ),
                       ),
                       SliverFillRemaining(
                         hasScrollBody: false,

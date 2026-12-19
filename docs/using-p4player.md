@@ -32,3 +32,5 @@ During playback, controls hide when idle and reappear on hover or tap. In Settin
 ## Favorites
 
 Use the star to save a video. Saving a local video records a reference, not a copy of the file. Favorites work without a server. To search and sync a shared library, see [Connect P4Player to a server](server-connection.md).
+
+Switch to **Compact list view** from the Favorites toolbar to manage several videos at once. Check individual rows, or use **Select all matching favorites** to select editable favorites across all loaded pages of the current search. You can clear the selection, move the selected entries between Favorites and Private favorites, or remove them without deleting video files. Server search results that are not in your device's library cannot be changed from the list. Changes to synced favorites are sent the next time you sync.

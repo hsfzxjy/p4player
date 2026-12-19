@@ -81,17 +81,20 @@ class ServerConnection extends ChangeNotifier {
       _favorites?.visible(favorites.allItems, private: true) ??
       (loading || hasProfile ? const [] : favorites.privateItems);
 
-  Future<void> setPrivate(VideoRecord video, bool isPrivate) async {
-    await _run(() async {
-      final sync = _favorites;
-      if (sync != null) {
-        final id = sync.serverIdForCard(video);
-        if (id != null) await sync.stageVisibility(id, isPrivate);
-      }
-      favorites.setPrivate(video.source, isPrivate);
-      message = 'Visibility updated. Sync favorites to send it.';
-    });
-  }
+  Future<bool> setPrivate(VideoRecord video, bool isPrivate) =>
+      setFavoritesPrivate([video], isPrivate);
+
+  Future<bool> setFavoritesPrivate(
+    Iterable<VideoRecord> videos,
+    bool isPrivate,
+  ) => _run(() async {
+    final sync = _favorites;
+    if (sync != null) {
+      await sync.stageVisibilityAll(sync.serverIdsForCards(videos), isPrivate);
+    }
+    favorites.setPrivateAll(videos.map((video) => video.source), isPrivate);
+    message = 'Visibility updated. Sync favorites to send it.';
+  });
 
   String? serverIdForCard(VideoRecord video) =>
       _favorites?.serverIdForCard(video) ?? serverVideoId(video.source);
@@ -383,20 +386,23 @@ class ServerConnection extends ChangeNotifier {
       });
 
   void removeFavorite(String source) {
-    final id = serverVideoId(source);
-    if (id == null) {
-      favorites.remove(source);
-      return;
-    }
-    unawaited(
-      _run(() async {
-        final sync = _favorites;
-        if (sync == null) return;
-        await sync.stageRemoteRemoval(id);
-        message = 'Removal queued. Sync favorites to send it.';
-      }),
-    );
+    unawaited(removeFavorites([source]));
   }
+
+  Future<bool> removeFavorites(Iterable<String> sources) => _run(() async {
+    final targets = sources.toSet();
+    final sync = _favorites;
+    if (sync != null) {
+      await sync.stageRemoteRemovals([
+        ...targets.map(serverVideoId).whereType<String>(),
+        ...sync.serverIdsForCards(
+          favorites.allItems.where((video) => targets.contains(video.source)),
+        ),
+      ]);
+    }
+    favorites.removeAll(targets);
+    message = 'Removal queued. Sync favorites to send it.';
+  });
 
   Future<ServerSearchPage> search(
     String query, {

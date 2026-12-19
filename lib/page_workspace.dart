@@ -140,11 +140,14 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                 items: connection.items,
                 onOpen: _openFavorite,
                 onRemove: connection.removeFavorite,
+                onRemoveBatch: connection.removeFavorites,
                 server: connection,
                 onOpenRemote: _openRemoteFavorite,
                 onPrivacy: () => unawaited(_openPrivateFavorites()),
                 onMove: (video) =>
                     unawaited(connection.setPrivate(video, true)),
+                onMoveBatch: (videos) =>
+                    connection.setFavoritesPrivate(videos, true),
                 onOpenWebPage: (uri) {
                   addressFocus.unfocus();
                   nav.newTab(uri);
@@ -172,9 +175,12 @@ class _PageWorkspaceState extends State<PageWorkspace> {
                       ),
                       privateAccess: _privateAccess,
                       onRemove: connection.removeFavorite,
+                      onRemoveBatch: connection.removeFavorites,
                       onPrivacy: _lockPrivateFavorites,
                       onMove: (video) =>
                           unawaited(connection.setPrivate(video, false)),
+                      onMoveBatch: (videos) =>
+                          connection.setFavoritesPrivate(videos, false),
                       onOpenWebPage: (uri) {
                         if (!_privateUnlocked || !nav.active.isPrivate) return;
                         addressFocus.unfocus();

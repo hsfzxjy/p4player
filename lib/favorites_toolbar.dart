@@ -17,6 +17,8 @@ class FavoritesToolbar extends StatelessWidget {
     required this.onSort,
     required this.connected,
     required this.serverResults,
+    required this.listView,
+    required this.onToggleView,
     this.onSearchServer,
     this.onBack,
     this.isPrivate = false,
@@ -24,7 +26,8 @@ class FavoritesToolbar extends StatelessWidget {
   });
 
   final int count;
-  final bool compact, byTitle, connected, serverResults;
+  final bool compact, byTitle, connected, serverResults, listView;
+  final VoidCallback onToggleView;
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
   final ValueChanged<bool> onSort;
@@ -124,6 +127,13 @@ class FavoritesToolbar extends StatelessWidget {
             onPressed: onPrivacy,
             child: Text(isPrivate ? 'Lock' : 'Private favorites'),
           );
+    final view = actionIcon(
+      listView
+          ? system.FluentIcons.grid_20_regular
+          : system.FluentIcons.list_20_regular,
+      listView ? 'Card view' : 'Compact list view',
+      onToggleView,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -133,7 +143,7 @@ class FavoritesToolbar extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.end,
             spacing: 8,
             runSpacing: 6,
-            children: [heading, sort, ?privacy],
+            children: [heading, sort, view, ?privacy],
           ),
           const SizedBox(height: 14),
           search,
@@ -165,6 +175,7 @@ class FavoritesToolbar extends StatelessWidget {
                         SizedBox(width: 242, child: search),
                         ?serverButton,
                         sort,
+                        view,
                         ?privacy,
                       ],
                     ),
