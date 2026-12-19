@@ -91,7 +91,7 @@ class _PageWorkspaceState extends State<PageWorkspace> {
   );
   late final history = BrowserHistory(widget.settings.preferences);
   final addressFocus = FocusNode();
-  final rootFocus = FocusNode();
+  final rootFocus = FocusScopeNode();
   late final WorkspaceNavigation nav;
   late final WorkspaceSession session;
   late final AppLifecycleListener lifecycle;
@@ -666,8 +666,33 @@ class _PageWorkspaceState extends State<PageWorkspace> {
       _closeOverlay();
       return KeyEventResult.handled;
     }
-    if (mobile || nav.active.page.fullscreen) return KeyEventResult.ignored;
+    if (mobile) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
+    final plainModifiers =
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isMetaPressed;
+    if (plainModifiers &&
+        (keyboard.isControlPressed
+            ? key == LogicalKeyboardKey.keyR
+            : key == LogicalKeyboardKey.f5)) {
+      final browser = _browser(nav.active.page);
+      if (browser?.canReload != true) return KeyEventResult.ignored;
+      unawaited(browser!.refresh());
+      return KeyEventResult.handled;
+    }
+    if (plainModifiers &&
+        keyboard.isControlPressed &&
+        (key == LogicalKeyboardKey.pageUp ||
+            key == LogicalKeyboardKey.pageDown)) {
+      final tabs = nav.tabs;
+      if (tabs.length > 1) {
+        final offset = key == LogicalKeyboardKey.pageUp ? -1 : 1;
+        _select(tabs[(tabs.indexOf(nav.active) + offset) % tabs.length]);
+      }
+      return KeyEventResult.handled;
+    }
+    if (nav.active.page.fullscreen) return KeyEventResult.ignored;
     if (keyboard.isControlPressed && !keyboard.isAltPressed) {
       if (key == LogicalKeyboardKey.keyL) {
         addressFocus.requestFocus();
@@ -866,8 +891,8 @@ class _PageWorkspaceState extends State<PageWorkspace> {
           _close(nav.active);
         }
       },
-      child: Focus(
-        focusNode: rootFocus,
+      child: FocusScope(
+        node: rootFocus,
         autofocus: true,
         onKeyEvent: _keyboard,
         child: body,
