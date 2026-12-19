@@ -171,7 +171,7 @@ class PlaybackBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (width >= 492)
+          if (!full && width >= 492)
             Padding(
               padding: const EdgeInsets.only(left: 12, top: 3),
               child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),

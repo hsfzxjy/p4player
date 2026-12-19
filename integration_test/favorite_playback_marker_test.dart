@@ -145,6 +145,7 @@ void main() {
         anchor: 'fixture-player',
       );
 
+      final fullscreenChanges = <bool>[];
       late Future<bool> Function(WebVideo) prepare;
       late Future<void> Function(WebVideo, Duration, VideoDetails) play;
       await tester.pumpWidget(
@@ -157,7 +158,7 @@ void main() {
             isOnlyWebVideo: (_) => true,
             active: true,
             bookmark: PlaybackBookmark(),
-            onFullscreen: (_) {},
+            onFullscreen: fullscreenChanges.add,
             host: (player, prepareMedia, playMedia, _) {
               prepare = prepareMedia;
               play = playMedia;
@@ -199,6 +200,56 @@ void main() {
         isEmpty,
         reason: 'No duplicate local favorite is needed',
       );
+
+      Finder control(String label) =>
+          find.byWidgetPredicate((w) => w is AppTooltip && w.message == label);
+
+      Future<void> waitForFullscreen(bool full) async {
+        final deadline = Stopwatch()..start();
+        while (deadline.elapsed < const Duration(seconds: 5)) {
+          await tester.pump(const Duration(milliseconds: 220));
+          final view = tester.widget<PlaybackView>(find.byType(PlaybackView));
+          if (view.full == full) return;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        fail('Timed out waiting for fullscreen=$full');
+      }
+
+      final player = tester
+          .widget<PlaybackView>(find.byType(PlaybackView))
+          .player;
+      final header = find.byType(FullscreenPlaybackBar);
+      expect(header, findsNothing);
+      await tester.tap(control('Fullscreen'));
+      await waitForFullscreen(true);
+      expect(header, findsOneWidget);
+      expect(
+        find.descendant(of: header, matching: find.text(_title)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(header).bottom,
+        lessThan(tester.getRect(slider).top),
+      );
+      if (Platform.isAndroid) {
+        final lock = find.byKey(const ValueKey('fullscreen-lock'));
+        await tester.tap(lock);
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(header, findsNothing);
+        expect(lock, findsOneWidget);
+        await tester.tap(lock);
+        await tester.pump(const Duration(milliseconds: 220));
+        expect(header, findsOneWidget);
+      }
+      await tester.tap(control('Exit fullscreen'));
+      await waitForFullscreen(false);
+      expect(header, findsNothing);
+      expect(
+        tester.widget<PlaybackView>(find.byType(PlaybackView)).player,
+        same(player),
+      );
+      expect(fullscreenChanges, [true, false]);
+
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
     },

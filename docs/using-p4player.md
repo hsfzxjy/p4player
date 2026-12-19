@@ -19,7 +19,7 @@ Switching tabs pauses background playback. P4Player keeps up to two recent inact
 
 ## Playback controls
 
-In windowed playback, including web videos that P4Player takes over, drag the seek bar between the playback buttons. Fullscreen keeps the seek bar on a separate row.
+In windowed playback, including web videos that P4Player takes over, drag the seek bar between the playback buttons. Fullscreen keeps the seek bar on a separate row. Its top bar shows the video title and a back arrow that exits fullscreen without closing the video.
 
 | Windows | Android |
 | --- | --- |

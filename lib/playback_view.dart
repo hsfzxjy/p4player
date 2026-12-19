@@ -129,6 +129,10 @@ class _PlaybackViewState extends State<PlaybackView> {
     if (!widget.active) {
       cancelControlsTimer();
     }
+    if (widget.full != oldWidget.full) {
+      hovering = false;
+      revealControls();
+    }
     if (widget.locked != oldWidget.locked) {
       if (widget.locked) {
         cancelControlsTimer();
@@ -588,56 +592,61 @@ class _PlaybackViewState extends State<PlaybackView> {
     ),
   );
 
-  Widget overlay(double width) {
-    final state = player.state;
-    return Align(
-      alignment: Alignment.bottomCenter,
-      // The hover region also participates in hit testing. When hidden,
-      // ignore the whole bar so taps can reach the video underneath.
-      child: IgnorePointer(
-        ignoring: !visible,
-        child: MouseRegion(
-          onEnter: (_) {
-            hovering = visible;
-            if (hovering) cancelControlsTimer();
-          },
-          onExit: (_) {
-            if (!hovering) return;
-            hovering = false;
-            revealControls();
-          },
-          child: AnimatedOpacity(
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : const Duration(milliseconds: 180),
-            opacity: visible ? 1 : 0,
-            child: PlaybackBar(
-              width: width,
-              title: widget.title,
-              position: preview ?? state.position,
-              duration: state.duration,
-              canSeek: canSeek,
-              buffered: cache.ranges,
-              playing: state.playing,
-              rate: state.rate,
-              volume: state.volume,
-              favorite: widget.favorite,
-              privateFavorite: widget.privateFavorite,
-              full: widget.full,
-              onAction: invoke,
-              onFavorite: _favoriteAction(widget.onFavorite),
-              onSavePrivate: _favoriteAction(widget.onSavePrivate),
-              onRate: (value) => rateTo(value),
-              onPreview: (value) => setState(() => preview = value),
-              onSeek: (value) {
-                setState(() => preview = null);
-                seekTo(value);
-                widget.focusNode.requestFocus();
-                revealControls();
-              },
-            ),
-          ),
+  Widget controlsOverlay(Alignment alignment, Widget child) => Align(
+    alignment: alignment,
+    // The hover region also participates in hit testing. When hidden,
+    // ignore the whole bar so taps can reach the video underneath.
+    child: IgnorePointer(
+      ignoring: !visible,
+      child: MouseRegion(
+        onEnter: (_) {
+          hovering = visible;
+          if (hovering) cancelControlsTimer();
+        },
+        onExit: (_) {
+          if (!hovering) return;
+          hovering = false;
+          revealControls();
+        },
+        child: AnimatedOpacity(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 180),
+          opacity: visible ? 1 : 0,
+          child: child,
         ),
+      ),
+    ),
+  );
+
+  Widget bottomControls(double width) {
+    final state = player.state;
+    return controlsOverlay(
+      Alignment.bottomCenter,
+      PlaybackBar(
+        width: width,
+        title: widget.title,
+        position: preview ?? state.position,
+        duration: state.duration,
+        canSeek: canSeek,
+        buffered: cache.ranges,
+        playing: state.playing,
+        rate: state.rate,
+        volume: state.volume,
+        favorite: widget.favorite,
+        privateFavorite: widget.privateFavorite,
+        full: widget.full,
+        onAction: invoke,
+        onFavorite: _favoriteAction(widget.onFavorite),
+        onSavePrivate: _favoriteAction(widget.onSavePrivate),
+        onRate: (value) => rateTo(value),
+        onPreview: (value) => setState(() => preview = value),
+        onSeek: (value) {
+          setState(() => preview = null);
+          seekTo(value);
+          widget.focusNode.requestFocus();
+          revealControls();
+        },
       ),
     );
   }
@@ -760,7 +769,20 @@ class _PlaybackViewState extends State<PlaybackView> {
                             ),
                           ),
                         ),
-                      if (!widget.locked) overlay(size.width),
+                      if (!widget.locked) ...[
+                        bottomControls(size.width),
+                        if (widget.full)
+                          controlsOverlay(
+                            Alignment.topCenter,
+                            ExcludeFocus(
+                              excluding: !visible,
+                              child: FullscreenPlaybackBar(
+                                title: widget.title,
+                                onBack: widget.onFullscreen,
+                              ),
+                            ),
+                          ),
+                      ],
                       if (visible || widget.locked)
                         if (widget.onToggleLock case final toggle?)
                           fullscreenLockButton(toggle),
